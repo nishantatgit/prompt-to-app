@@ -255,6 +255,7 @@ export default function App() {
           <div className="flex flex-wrap gap-6">
             <a href={X_URL} className="text-muted no-underline hover:text-accent-hover">Follow on X</a>
             <a href={REPO_URL} className="text-muted no-underline hover:text-accent-hover">GitHub</a>
+            <a href="/hi/" lang="hi" hrefLang="hi" className="text-muted no-underline hover:text-accent-hover">हिन्दी</a>
           </div>
         </div>
       </footer>
