@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 
 const LINE_1 = "बोलो,";
 const LINE_2 = "और ऐप बन जाएगा";
+const CTA = "अपना ऐप बनाओ";
+const APP_URL = "https://app.vyskar.com";
 
 // Timeline in milliseconds. The whole sequence loops every LOOP ms.
 const SPEAK_END = 2400; // waveform plays until here
@@ -193,6 +195,18 @@ export default function HindiPage() {
         <Line visible={line1}>{LINE_1}</Line>
         <Line visible={line2}>{LINE_2}</Line>
       </h1>
+      {/* Always shown, outside the animation: someone arriving from an ad
+          needs a way to start building, and a way to the English page. */}
+      <a
+        href={APP_URL}
+        className="inline-flex min-h-11 items-center rounded-full bg-accent px-8 py-[15px] text-lg font-semibold text-on-accent no-underline transition hover:bg-accent-hover hover:text-on-accent"
+        style={{ fontFamily: '"Baloo 2", var(--font-sans)' }}
+      >
+        {CTA}
+      </a>
+      <a href="/" lang="en" hrefLang="en" className="inline-flex min-h-11 items-center text-sm text-muted hover:text-accent-hover">
+        Read in English
+      </a>
     </main>
   );
 }
