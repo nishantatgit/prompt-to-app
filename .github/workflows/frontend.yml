@@ -1,6 +1,6 @@
 name: Frontend
 
-# Lints, unit tests and builds app.vyskar.com on every pull request and push
+# Lints, unit tests, builds and checks the accessibility of app.vyskar.com on every pull request and push
 # to main that touches the frontend. Needs no secrets.
 on:
   pull_request:
@@ -30,3 +30,7 @@ jobs:
       - run: yarn lint
       - run: yarn test
       - run: yarn build
+      # The axe and tap target check in scripts/a11y.mjs, on the build above.
+      # It stubs the API in the browser, so the check needs no secrets.
+      - run: yarn playwright install --with-deps chromium
+      - run: yarn a11y

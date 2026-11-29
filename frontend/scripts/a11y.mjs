@@ -72,6 +72,20 @@ const DONE_JOB = {
   usage: { complete: true, cost_usd: 0.42 },
 }
 
+const ADMIN_FEEDBACK = {
+  feedback: [
+    {
+      id: 'f2',
+      kind: 'feedback',
+      created: 1764500000,
+      rating: 'down',
+      message: 'The tip was rounded the wrong way.',
+      build: { prompt: SAVED_APP.prompt, status: 'succeeded', app: SAVED_APP.name, deploy_url: SAVED_APP.url, cost_usd: 0.42, confidence: 96, trial: true },
+    },
+    { id: 'f1', kind: 'waitlist', created: 1764400000, email: 'someone@example.com' },
+  ],
+}
+
 // Each screen: the stubbed API answers, and the steps that bring it up.
 const SCREENS = [
   {
@@ -165,6 +179,20 @@ const SCREENS = [
       await page.getByRole('dialog').waitFor()
     },
   },
+  {
+    name: 'admin, token',
+    path: 'admin',
+    api: {},
+  },
+  {
+    name: 'admin, feedback list',
+    path: 'admin',
+    adminToken: true,
+    api: { admin: ADMIN_FEEDBACK },
+    async open(page) {
+      await page.getByRole('group', { name: 'Show' }).waitFor()
+    },
+  },
 ]
 
 function stubApi(page, api) {
@@ -175,6 +203,7 @@ function stubApi(page, api) {
     '/api/clarify': api.clarify ?? { questions: [] },
     '/api/build': { job_id: 'job123', edit_key: 'key' },
     '/api/push': { enabled: false },
+    '/api/admin/feedback': api.admin ?? { feedback: [] },
   }
   return page.route('**/api/**', (route) => {
     const path = new URL(route.request().url()).pathname
@@ -218,18 +247,19 @@ for (const size of SIZES) {
   for (const screen of SCREENS) {
     const context = await browser.newContext({ ...size.options, reducedMotion: 'reduce', serviceWorkers: 'block' })
     await context.addInitScript(
-      ([apps, mode, key]) => {
+      ([apps, mode, key, adminToken]) => {
         localStorage.setItem('vyskar.apps', JSON.stringify(apps))
+        if (adminToken) sessionStorage.setItem('vyskar-admin-token', 'test-token')
         if (mode) localStorage.setItem('vyskar.inputMode', mode)
         if (key) localStorage.setItem('vyskar.settings', JSON.stringify({ provider: 'anthropic', apiKey: 'sk-ant-test' }))
       },
-      [[SAVED_APP], screen.mode ?? null, Boolean(screen.key)],
+      [[SAVED_APP], screen.mode ?? null, Boolean(screen.key), Boolean(screen.adminToken)],
     )
     const page = await context.newPage()
     await stubApi(page, screen.api)
     // Fonts and analytics come from other sites; the check runs offline.
     await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
-    await page.goto(base)
+    await page.goto(base + (screen.path ?? ''))
     await page.locator('main').waitFor()
     await page.waitForTimeout(300)
     if (screen.open) await screen.open(page)
