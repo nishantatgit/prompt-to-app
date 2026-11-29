@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -88,3 +90,24 @@ def test_networks_with_no_recent_recording_are_forgotten(client):
     voice._check_limit("5.5.5.5", now=0.0)
     voice._check_limit("6.6.6.6", now=3601.0)
     assert voice._hits.keys() == {"6.6.6.6"}
+
+
+def test_sarvam_is_called_off_the_event_loop(client, monkeypatch):
+    # A blocking call on the event loop would stall every other request while
+    # Sarvam works, for up to 30 seconds. On a worker thread there is no
+    # running loop.
+    seen = {}
+
+    def fake_post(url, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        return httpx.Response(
+            200, json={"transcript": "A notes app"}, request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setattr(sarvam.httpx, "post", fake_post)
+    assert post(client).json()["text"] == "A notes app"
+    assert seen == {"on_loop": False}

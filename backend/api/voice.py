@@ -3,6 +3,7 @@
 import os
 
 from fastapi import APIRouter, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from api.env import env_int
 from api.limits import HourlyCounter, client_ip
@@ -43,7 +44,10 @@ async def transcribe_speech(request: Request):
         raise HTTPException(status_code=413, detail="Recordings can be up to 30 seconds.")
     _check_limit(client_ip(request))
     try:
-        text, language = transcribe(key, audio)
+        # Sarvam can take up to 30 seconds. The call is blocking, so it runs
+        # on a worker thread: on the event loop it would hold up every other
+        # request (build progress, other people's builds) until it returned.
+        text, language = await run_in_threadpool(transcribe, key, audio)
     except SpeechError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except Exception:
