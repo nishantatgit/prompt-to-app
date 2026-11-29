@@ -4,7 +4,10 @@ Fly collects stdout, so each line can be filtered by its "event" field, for
 example: fly logs -a <app> | grep '"event": "build_finish"'
 
 Events: build_start, build_stage, build_finish, build_cost. Every line has
-"event", "ts" (unix seconds) and "job_id".
+"event", "ts" (unix seconds) and "job_id". build_start, build_finish and
+build_cost also say who paid: "trial" is true for a free build and "paid" for
+a bought one, both on Vyskar's own key; both false means the visitor's own key
+(or the server keys of ALLOW_SERVER_KEYS=true).
 
 builds_paused is logged when a free or bought build is refused because
 Vyskar's own key can't be used; it has no job yet, so its job_id is empty,

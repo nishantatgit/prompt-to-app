@@ -44,11 +44,13 @@ def test_a_build_logs_start_stages_and_finish_as_json(monkeypatch, capsys):
 
     start = logged[0]
     assert start["builder_mode"] == "pipeline" and start["trial"] is False
+    assert start["paid"] is False
     assert start["change"] is False and start["prompt_chars"] == 30
     assert [e["stage"] for e in logged[1:4]] == ["checking request", "building", "deploying"]
 
     finish = logged[-1]
     assert finish["status"] == "succeeded" and finish["reason"] == ""
+    assert finish["trial"] is False and finish["paid"] is False
     assert finish["seconds"] == 25.0
     assert finish["stages"] == {"checking request": 2.0, "building": 15.0, "deploying": 8.0}
     assert finish["deploy_url"] == "https://x.vyskar.app"
@@ -90,3 +92,21 @@ def test_a_field_that_cannot_be_written_still_gives_a_line(capsys):
     log_event("build_stage", "ev-5", stage=float("nan"), bad={1, 2})
     record = json.loads(capsys.readouterr().out)
     assert record["event"] == "build_stage" and record["job_id"] == "ev-5"
+
+
+def test_a_bought_build_says_so_in_its_start_finish_and_cost(capsys):
+    from langchain_core.outputs import ChatGeneration, LLMResult
+
+    from agents.usage import UsageMeter
+    from tests.test_usage import reply
+
+    meter = UsageMeter()
+    meter.on_llm_end(LLMResult(generations=[[ChatGeneration(message=reply())]]))
+    jobs.create_job("ev-paid", "p", meter=meter, paid=True)
+    graph = TimedGraph(Clock(), [(0, ("updates", {"guard": {"allowed": False}}))])
+    jobs._run(graph, "ev-paid", "p", 50)
+
+    logged = {e["event"]: e for e in events(capsys.readouterr().out)}
+    for name in ("build_start", "build_finish", "build_cost"):
+        assert logged[name]["paid"] is True, name
+        assert logged[name]["trial"] is False, name

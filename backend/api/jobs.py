@@ -245,6 +245,7 @@ def _log_finish(job: dict) -> None:
         reason=(job.get("reason") or "")[:MAX_LOGGED_REASON],
         builder_mode=job.get("builder_mode", "pipeline"),
         trial=job.get("trial", False),
+        paid=job.get("paid", False),
         seconds=timings["total_seconds"],
         stages={stage: t["seconds"] for stage, t in timings["stages"].items()},
         deploy_url=(job.get("state") or {}).get("deploy_url", ""),
@@ -262,6 +263,9 @@ def _log_usage(job: dict) -> None:
     record = {
         "status": job["status"],
         "trial": job.get("trial", False),
+        # A bought build ran on Vyskar's own key: without this it would read
+        # like a build on the visitor's key, and could not be priced apart.
+        "paid": job.get("paid", False),
         "seconds": timings_view(job)["total_seconds"],
         "cost_usd": usage["cost_usd"],
         "calls": usage["calls"],
@@ -310,6 +314,7 @@ def _run_graph(
         job_id,
         builder_mode=job.get("builder_mode", "pipeline"),
         trial=job.get("trial", False),
+        paid=job.get("paid", False),
         change=bool((extra or {}).get("app_name")),
         prompt_chars=len(prompt),
     )
