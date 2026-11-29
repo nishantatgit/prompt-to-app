@@ -84,7 +84,9 @@ export default function BuyBuilds({ credits, onBought }) {
       <p className="mt-3 text-xs text-dim">UPI, cards and netbanking, through Razorpay.</p>
       {done && <p className="mt-3 text-sm text-accent">{done}</p>}
       {paymentId && (
-        <p className="mt-2 text-sm text-muted">
+        // The payment ID moves these builds to any browser, so session
+        // recordings (Clarity) never see it.
+        <p data-clarity-mask="True" className="mt-2 text-sm text-muted">
           Keep your payment ID <span className="select-all font-mono text-fg">{paymentId}</span>. It
           brings these builds to another phone or browser. It's also in your Razorpay receipt.
         </p>
@@ -94,6 +96,7 @@ export default function BuyBuilds({ credits, onBought }) {
           <label htmlFor="restore-id" className="sr-only">Payment ID</label>
           <input
             id="restore-id"
+            data-clarity-mask="True"
             required
             value={restoreId}
             onChange={(e) => setRestoreId(e.target.value)}
