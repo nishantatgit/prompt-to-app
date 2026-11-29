@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { useInstall } from '../lib/pwa.js'
+import { iosBrowser, useInstall } from '../lib/pwa.js'
+
+const ADD = <span className="text-fg">Add to Home Screen</span>
+
+// Safari, other iPhone browsers, and pages opened inside another app (which
+// cannot add to the Home Screen, so the visitor has to switch to Safari).
+const HINTS = {
+  safari: <>Tap the Share button in Safari, then {ADD}.</>,
+  other: <>Tap the Share button, then {ADD}.</>,
+  'in-app': <>Open this page in Safari, then tap Share and {ADD}.</>,
+}
 
 // "Install app" where the browser can install it; on iPhone and iPad, a
 // short note on adding it from the Share menu, since Safari has no prompt.
@@ -32,7 +42,7 @@ export default function InstallButton() {
           role="note"
           className="fixed inset-x-4 top-20 z-10 mx-auto max-w-sm rounded-xl border border-line bg-card p-3 text-sm text-muted shadow-lg"
         >
-          Tap the Share button in Safari, then <span className="text-fg">Add to Home Screen</span>.
+          {HINTS[iosBrowser()]}
         </p>
       )}
     </div>
