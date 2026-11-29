@@ -124,6 +124,32 @@ def project_name(name: str) -> str:
     return f"vyskar-{name}"
 
 
+def project_has_domain(token: str, project: str, domain: str) -> bool:
+    """True when the domain is already attached to this project."""
+    response = httpx.get(
+        f"{API}/v9/projects/{project}/domains/{domain}",
+        params=_params(),
+        headers=_headers(token),
+        timeout=30,
+    )
+    if response.status_code == 404:
+        return False
+    _check(response)
+    return True
+
+
+def ensure_domain(token: str, project: str, domain: str) -> None:
+    """Attach the domain unless the project has it already. A changed app
+    deploys to the same project, whose domain was attached on its first
+    deploy, and Vercel refuses to add it twice. The new production deployment
+    takes over the domain on its own, so that refusal is not a failure."""
+    try:
+        add_domain(token, project, domain)
+    except RuntimeError:
+        if not project_has_domain(token, project, domain):
+            raise
+
+
 def deploy_app(token: str, job_dir: Path, name: str, root_domain: str = "vyskar.app") -> str:
     """Deploy a job folder and return its public URL, such as https://converter.vyskar.app."""
     project = project_name(name)
@@ -133,7 +159,7 @@ def deploy_app(token: str, job_dir: Path, name: str, root_domain: str = "vyskar.
         log = build_log(token, deployment["id"])
         raise RuntimeError(f"deployment {deployment['id']} ended as {result['readyState']}:\n{log}")
     domain = f"{name}.{root_domain}"
-    add_domain(token, project, domain)
+    ensure_domain(token, project, domain)
     return f"https://{domain}"
 
 
