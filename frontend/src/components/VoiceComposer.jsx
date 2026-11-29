@@ -132,7 +132,7 @@ export default function VoiceComposer({
     setLanguage(null)
     if (recording) {
       try {
-        session.current = await startRecording({ onLevel: showLevel })
+        session.current = await startRecording({ onLevel: showLevel, maxSeconds: MAX_SECONDS })
       } catch (err) {
         setError(
           err?.name === 'NotAllowedError'

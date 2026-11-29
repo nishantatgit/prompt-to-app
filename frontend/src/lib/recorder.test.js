@@ -77,16 +77,26 @@ function fakeAudio({ failAt } = {}) {
       return context
     }),
   )
+  const capture = { ...node(), port: {} }
   vi.stubGlobal(
     'AudioWorkletNode',
     vi.fn(function AudioWorkletNode() {
       if (failAt === 'node') throw new Error('node failed')
-      return { ...node(), port: {} }
+      return capture
     }),
   )
   URL.createObjectURL = vi.fn(() => 'blob:worklet')
   URL.revokeObjectURL = vi.fn()
-  return { track, source, context }
+  // Hands the page `seconds` of audio, the way the worklet does in blocks.
+  const speak = (seconds, block = 4800) => {
+    let left = Math.round(seconds * context.sampleRate)
+    while (left > 0) {
+      const size = Math.min(block, left)
+      capture.port.onmessage({ data: new Float32Array(size).fill(0.1) })
+      left -= size
+    }
+  }
+  return { track, source, context, speak }
 }
 
 describe('startRecording', () => {
@@ -109,5 +119,35 @@ describe('startRecording', () => {
     session.cancel()
     expect(track.stop).toHaveBeenCalled()
     expect(context.close).toHaveBeenCalled()
+  })
+
+  it('keeps everything when no limit is given', async () => {
+    const { speak } = fakeAudio()
+    const session = await startRecording({})
+    speak(2)
+    expect(session.seconds()).toBe(2)
+    // 2 seconds at 48 kHz, downsampled to 16 kHz, 2 bytes a sample.
+    expect(session.stop().size).toBe(44 + 2 * 16000 * 2)
+  })
+
+  it('keeps only the first maxSeconds when stopped late', async () => {
+    const { speak } = fakeAudio()
+    const session = await startRecording({ maxSeconds: 30 })
+    speak(29.95)
+    expect(session.seconds()).toBeCloseTo(29.95)
+    speak(45) // the stop timer fired late, as in a hidden tab
+    expect(session.seconds()).toBe(30)
+    const wav = session.stop()
+    expect(wav.size).toBe(44 + 30 * 16000 * 2)
+    // Under the server's 1,100,000 byte cap for voice.
+    expect(wav.size).toBeLessThan(1_100_000)
+  })
+
+  it('cuts the block that crosses the limit, keeping what fits', async () => {
+    const { speak } = fakeAudio()
+    const session = await startRecording({ maxSeconds: 1 })
+    speak(1.5, 36000) // blocks of 0.75 s: the second one crosses 1 s
+    expect(session.seconds()).toBe(1)
+    expect(session.stop().size).toBe(44 + 16000 * 2)
   })
 })

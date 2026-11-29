@@ -61,8 +61,11 @@ export function encodeWav(samples, rate = TARGET_RATE) {
 }
 
 // Must be called from a tap: browsers only start audio on a user gesture.
-// onLevel gets 0 to 1 about 40 times a second.
-export async function startRecording({ onLevel }) {
+// onLevel gets 0 to 1 about 40 times a second. Only the first maxSeconds are
+// kept: the page's stop timer can fire late (a hidden tab's timers slow to
+// once a second or less), and a longer recording would be refused by the
+// server as over 30 seconds.
+export async function startRecording({ onLevel, maxSeconds = Infinity }) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   })
@@ -89,9 +92,16 @@ export async function startRecording({ onLevel }) {
     throw err
   }
   const chunks = []
+  const limit = Math.floor(maxSeconds * context.sampleRate)
+  let kept = 0
   let level = 0
   capture.port.onmessage = ({ data }) => {
-    chunks.push(data)
+    if (kept < limit) {
+      const room = limit - kept
+      const part = data.length > room ? data.subarray(0, room) : data
+      chunks.push(part)
+      kept += part.length
+    }
     let sum = 0
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i]
     // Rises fast and falls slowly, so the orb breathes with the voice.
@@ -113,12 +123,11 @@ export async function startRecording({ onLevel }) {
   }
 
   return {
-    seconds: () => chunks.reduce((n, c) => n + c.length, 0) / context.sampleRate,
+    seconds: () => kept / context.sampleRate,
     stop() {
       const rate = context.sampleRate
       release()
-      const total = chunks.reduce((n, c) => n + c.length, 0)
-      const samples = new Float32Array(total)
+      const samples = new Float32Array(kept)
       let offset = 0
       for (const c of chunks) {
         samples.set(c, offset)
