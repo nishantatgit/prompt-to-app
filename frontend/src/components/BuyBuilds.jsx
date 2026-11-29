@@ -15,6 +15,10 @@ export default function BuyBuilds({ credits, onBought }) {
 
   async function restore(e) {
     e.preventDefault()
+    // A second tap while the first is on its way would spend another of the
+    // hour's few restore tries.
+    if (busy) return
+    setBusy('restore')
     setError('')
     setDone('')
     try {
@@ -24,10 +28,13 @@ export default function BuyBuilds({ credits, onBought }) {
       onBought(builds_left)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setBusy('')
     }
   }
 
   async function buy(pack) {
+    if (busy) return
     setBusy(pack.id)
     setError('')
     setDone('')
@@ -102,8 +109,12 @@ export default function BuyBuilds({ credits, onBought }) {
             spellCheck={false}
             className="min-h-11 flex-1 rounded-xl border border-wall bg-ink px-3 font-mono text-base text-fg placeholder:text-dim"
           />
-          <button type="submit" className="min-h-11 rounded-full border border-wall px-5 text-sm text-fg">
-            Restore
+          <button
+            type="submit"
+            disabled={Boolean(busy)}
+            className="min-h-11 rounded-full border border-wall px-5 text-sm text-fg disabled:opacity-60"
+          >
+            {busy === 'restore' ? 'Restoring...' : 'Restore'}
           </button>
         </form>
       ) : (
