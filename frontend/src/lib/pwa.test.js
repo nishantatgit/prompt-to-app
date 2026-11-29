@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isIos } from './pwa'
+import { iosBrowser, isIos } from './pwa'
 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'
@@ -31,5 +31,32 @@ describe('isIos', () => {
 
   it('leaves Android alone', () => {
     expect(isIos({ userAgent: ANDROID, maxTouchPoints: 5 })).toBe(false)
+  })
+})
+
+describe('iosBrowser', () => {
+  const ios = (rest) =>
+    `Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`
+
+  it('knows Safari, on an iPhone and on an iPad that says it is a Mac', () => {
+    expect(iosBrowser({ userAgent: IPHONE })).toBe('safari')
+    expect(iosBrowser({ userAgent: MAC_SAFARI })).toBe('safari')
+  })
+
+  it('knows Chrome, Firefox and Edge on an iPhone', () => {
+    expect(iosBrowser({ userAgent: ios('CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1') })).toBe('other')
+    expect(iosBrowser({ userAgent: ios('FxiOS/133.0 Mobile/15E148 Safari/605.1.15') })).toBe('other')
+    expect(iosBrowser({ userAgent: ios('Version/18.0 EdgiOS/131.2903.68 Mobile/15E148 Safari/605.1.15') })).toBe('other')
+  })
+
+  it('knows pages opened inside Instagram, Facebook and the Google app', () => {
+    expect(iosBrowser({ userAgent: ios('Mobile/15E148 Instagram 357.0.0.25.101 (iPhone16,2; iOS 18_1)') })).toBe('in-app')
+    expect(iosBrowser({ userAgent: ios('Mobile/15E148 [FBAN/FBIOS;FBAV/490.0.0.40.107;FBDV/iPhone16,2]') })).toBe('in-app')
+    expect(iosBrowser({ userAgent: ios('GSA/343.0.695551749 Mobile/15E148 Safari/604.1') })).toBe('in-app')
+  })
+
+  it('treats a web view without the Safari token as in-app', () => {
+    expect(iosBrowser({ userAgent: ios('Mobile/15E148') })).toBe('in-app')
+    expect(iosBrowser({ userAgent: '' })).toBe('in-app')
   })
 })
