@@ -8,16 +8,23 @@ export default function BuildsPanel({ trial, credits, bonusBuilds, onBonus, paid
   const [email, setEmail] = useState('')
   const [joined, setJoined] = useState(false)
   const [error, setError] = useState('')
+  const [joining, setJoining] = useState(false)
   const left = trial.builds_left
 
   async function join(e) {
     e.preventDefault()
+    // One email per tap: a second tap while the first is on its way would
+    // send it twice.
+    if (joining) return
+    setJoining(true)
     setError('')
     try {
       await joinWaitlist(email.trim())
       setJoined(true)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setJoining(false)
     }
   }
 
@@ -79,8 +86,12 @@ export default function BuildsPanel({ trial, credits, bonusBuilds, onBonus, paid
                 autoComplete="email"
                 className="min-h-11 flex-1 rounded-xl border border-wall bg-ink px-3 text-base text-fg placeholder:text-dim"
               />
-              <button type="submit" className="min-h-11 rounded-full border border-wall px-5 text-sm text-fg">
-                Tell me
+              <button
+                type="submit"
+                disabled={joining}
+                className="min-h-11 rounded-full border border-wall px-5 text-sm text-fg disabled:opacity-60"
+              >
+                {joining ? 'Adding...' : 'Tell me'}
               </button>
             </form>
           )}
