@@ -60,8 +60,13 @@ function Build({ build }) {
       </p>
       {build.reason && <p className="text-xs text-dim">{build.reason}</p>}
       {build.deploy_url ? (
-        <a href={build.deploy_url} target="_blank" rel="noreferrer" className="truncate font-mono text-xs text-accent underline underline-offset-4">
-          {build.app || build.deploy_url}
+        <a
+          href={build.deploy_url}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-h-11 items-center font-mono text-xs text-accent"
+        >
+          <span className="min-w-0 truncate py-1 underline underline-offset-4">{build.app || build.deploy_url}</span>
         </a>
       ) : (
         build.app && <p className="font-mono text-xs text-dim">{build.app}</p>
@@ -83,7 +88,7 @@ function Entry({ row }) {
       </p>
       {row.message && <p className="mt-2 whitespace-pre-wrap break-words text-fg">{row.message}</p>}
       {row.email && (
-        <a href={`mailto:${row.email}`} className="mt-2 inline-block break-all text-sm text-accent underline underline-offset-4">
+        <a href={`mailto:${row.email}`} className="mt-1 inline-flex min-h-11 items-center break-all text-sm text-accent underline underline-offset-4">
           {row.email}
         </a>
       )}
