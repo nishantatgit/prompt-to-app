@@ -62,6 +62,15 @@ export function formatConfidence(percent) {
   return `${Math.round(percent)}%`
 }
 
+// How a build was paid for: on free builds, with a bought build, or neither
+// (the visitor's own AI key). Older snapshots have no "paid", so they show
+// nothing rather than guess.
+export function paidWith(build) {
+  if (build?.trial) return 'Free build'
+  if (build?.paid) return 'Bought build'
+  return ''
+}
+
 export function formatWhen(seconds) {
   if (!seconds) return ''
   return new Date(seconds * 1000).toLocaleString(undefined, {

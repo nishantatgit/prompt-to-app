@@ -67,6 +67,7 @@ def test_feedback_is_saved_with_the_build_it_is_about(client):
     assert row["build"]["prompt"] == "A habit tracker"
     assert row["build"]["status"] == "failed" and row["build"]["app"] == "habit-ab12cd"
     assert row["build"]["cost_usd"] > 0
+    assert row["build"]["trial"] is True and row["build"]["paid"] is False
 
 
 def test_real_feedback_earns_more_free_builds_once(client):
@@ -181,3 +182,11 @@ def test_free_build_counts_live_on_the_volume(client, tmp_path, monkeypatch):
     client.post("/api/build", json={"prompt": "A timer", "provider": "anthropic"})
     reloaded = TrialLedger(tmp_path / "volume" / "trial-usage.json")
     assert reloaded.builds_left(TrialConfig(2, 50), "visitor-1", "testclient") == 1
+
+
+def test_feedback_on_a_bought_build_says_it_was_bought(client):
+    jobs.create_job("job-paid", "A recipe box", paid=True)
+    jobs._update("job-paid", status="succeeded", state={"deployed_name": "recipes-ab12cd"})
+    client.post("/api/feedback", json={"job_id": "job-paid", "rating": "up"})
+    build = admin(client).json()["feedback"][0]["build"]
+    assert build["paid"] is True and build["trial"] is False
