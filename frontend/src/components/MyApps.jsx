@@ -33,8 +33,11 @@ export default function MyApps({ apps, onChange, disabled }) {
               </span>
             </a>
             {app.editKey && (
+              // Named after its app: a screen reader otherwise hears the same
+              // "Change" on every row, with nothing to say which app it changes.
               <button
                 type="button"
+                aria-label={`Change ${app.name}`}
                 onClick={() => onChange(app)}
                 disabled={disabled}
                 className="min-h-11 shrink-0 rounded-full border border-wall px-4 text-sm text-muted hover:text-fg disabled:opacity-50"
@@ -46,7 +49,7 @@ export default function MyApps({ apps, onChange, disabled }) {
         ))}
       </ul>
       {apps.length > SHOWN && (
-        <button type="button" onClick={() => setAll((v) => !v)} className="min-h-11 self-start text-sm text-muted underline underline-offset-4">
+        <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="min-h-11 self-start text-sm text-muted underline underline-offset-4">
           {all ? 'Show fewer' : `Show all ${apps.length}`}
         </button>
       )}
