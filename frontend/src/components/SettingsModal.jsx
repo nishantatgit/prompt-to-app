@@ -12,6 +12,11 @@ export default function Modal({ open, onClose, labelledBy, children }) {
   }, [open])
 
   return (
+    // A dialog clips what overflows it, and the close button sits at its
+    // top right corner, so 4px of padding leaves room for the focus ring
+    // (2px outline, 2px offset). The width grows by the same 8px, and the
+    // browser's own max-width is lifted, so the card keeps a 16px gutter on
+    // a phone instead of being squeezed.
     <dialog
       ref={ref}
       aria-labelledby={labelledBy}
@@ -19,7 +24,7 @@ export default function Modal({ open, onClose, labelledBy, children }) {
       onClick={(e) => {
         if (e.target === ref.current) onClose()
       }}
-      className="m-auto w-[min(520px,calc(100%-32px))] bg-transparent p-0 text-fg backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+      className="m-auto w-[min(528px,calc(100%-24px))] max-w-none bg-transparent p-1 text-fg backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
       {open && (
         <>
