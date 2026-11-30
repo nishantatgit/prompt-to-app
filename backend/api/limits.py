@@ -46,23 +46,33 @@ class HourlyCounter:
         self._hits: dict[str, deque] = {}
         self._lock = threading.Lock()
 
+    def _recent(self, key: str, now: float) -> deque:
+        """`key`'s tries in the last hour. Called with the lock held."""
+        idle = [k for k, hits in self._hits.items() if not hits or now - hits[-1] > WINDOW_SECONDS]
+        for k in idle:
+            del self._hits[k]
+        hits = self._hits.setdefault(key, deque())
+        while hits and now - hits[0] > WINDOW_SECONDS:
+            hits.popleft()
+        return hits
+
     def allow(self, key: str, per_hour: int, now: float | None = None) -> bool:
         """True, and the try is counted, while `key` has fewer than
         `per_hour` tries in the last hour. A refused try is not counted."""
         now = time.monotonic() if now is None else now
         with self._lock:
-            idle = [
-                k for k, hits in self._hits.items() if not hits or now - hits[-1] > WINDOW_SECONDS
-            ]
-            for k in idle:
-                del self._hits[k]
-            hits = self._hits.setdefault(key, deque())
-            while hits and now - hits[0] > WINDOW_SECONDS:
-                hits.popleft()
+            hits = self._recent(key, now)
             if len(hits) >= per_hour:
                 return False
             hits.append(now)
             return True
+
+    def full(self, key: str, per_hour: int, now: float | None = None) -> bool:
+        """True when `key` already has `per_hour` tries in the last hour.
+        Counts nothing, for limits where only failed tries are counted."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            return len(self._recent(key, now)) >= per_hour
 
     def keys(self) -> set[str]:
         with self._lock:

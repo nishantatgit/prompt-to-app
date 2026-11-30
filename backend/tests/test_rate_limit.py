@@ -100,6 +100,17 @@ def test_hourly_counter_refuses_past_the_limit_and_does_not_count_refusals():
     assert not counter.allow("1.1.1.1", 2, now=3602.0)
 
 
+def test_hourly_counter_full_counts_nothing():
+    counter = limits.HourlyCounter()
+    assert not counter.full("1.1.1.1", 2, now=0.0)
+    assert not counter.full("1.1.1.1", 2, now=1.0)  # asking twice counts nothing
+    counter.allow("1.1.1.1", 2, now=2.0)
+    counter.allow("1.1.1.1", 2, now=3.0)
+    assert counter.full("1.1.1.1", 2, now=4.0)
+    assert not counter.full("2.2.2.2", 2, now=4.0)
+    assert not counter.full("1.1.1.1", 2, now=3603.0)  # the first try left the hour
+
+
 def test_hourly_counter_forgets_networks_with_no_recent_try():
     counter = limits.HourlyCounter()
     counter.allow("5.5.5.5", 3, now=0.0)
