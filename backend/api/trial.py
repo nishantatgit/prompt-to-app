@@ -2,8 +2,11 @@
 
 Off unless FREE_TRIAL_BUILDS is above 0. Then:
 - each person gets FREE_TRIAL_BUILDS builds; a person is the browser's
-  random visitor id, and an IP address gets three times that, since offices
-  and colleges share one
+  random visitor id
+- an IP address gets three times that per day (UTC), since offices, colleges
+  and mobile networks share one. Per day, not for ever: on a mobile carrier
+  thousands of phones share a few addresses, and a lifetime count would
+  lock every later visitor on that address out of free builds for good
 - all trial builds together stop at FREE_TRIAL_DAILY_CAP a day (UTC)
 - databases of trial apps are deleted after TRIAL_DATABASE_HOURS, because
   the free Supabase plan allows only two
@@ -60,7 +63,10 @@ class TrialLedger:
         except (OSError, ValueError):
             data = {}
         data.setdefault("visitors", {})
-        data.setdefault("ips", {})
+        # Today's builds per IP. Older files kept a lifetime count under
+        # "ips"; it is dropped, so a shared address is not locked out by it.
+        data.pop("ips", None)
+        data.setdefault("ip_day", {"day": "", "counts": {}})
         data.setdefault("days", {})
         data.setdefault("databases", [])
         data.setdefault("bonus", {})  # visitor: extra builds, earned once by feedback
@@ -85,7 +91,7 @@ class TrialLedger:
     def _left(self, config: TrialConfig, visitor: str, ip: str, now: float) -> int:
         """builds_left, for a caller that holds the lock."""
         used = self._data["visitors"].get(visitor, 0)
-        by_ip = self._data["ips"].get(ip, 0)
+        by_ip = self._ip_counts(now).get(ip, 0)
         today = self._data["days"].get(_today(now), 0)
         bonus = self._data["bonus"].get(visitor, 0)
         return max(
@@ -134,10 +140,21 @@ class TrialLedger:
         with self._lock:
             self._count(visitor, ip, now)
 
+    def _ip_counts(self, now: float) -> dict:
+        """Today's builds per IP, for a caller that holds the lock. A new
+        day starts from zero, which also keeps the table small."""
+        ip_day = self._data["ip_day"]
+        if ip_day.get("day") != _today(now):
+            ip_day["day"] = _today(now)
+            ip_day["counts"] = {}
+        return ip_day["counts"]
+
     def _count(self, visitor: str, ip: str, now: float) -> None:
         """One more trial build, for a caller that holds the lock."""
-        for table, key in (("visitors", visitor), ("ips", ip), ("days", _today(now))):
+        for table, key in (("visitors", visitor), ("days", _today(now))):
             self._data[table][key] = self._data[table].get(key, 0) + 1
+        by_ip = self._ip_counts(now)
+        by_ip[ip] = by_ip.get(ip, 0) + 1
         self._save()
 
     def record_database(self, name: str, now: float | None = None) -> None:
