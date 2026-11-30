@@ -33,6 +33,41 @@ def test_a_shared_ip_gets_three_people_worth(tmp_path):
     assert book.builds_left(roomy, "new-person", "8.8.8.8", now=10) == 2
 
 
+def test_a_shared_ip_gets_its_builds_again_the_next_day(tmp_path):
+    # A mobile carrier puts thousands of phones behind a few addresses: a
+    # newcomer there must not be locked out for good by others' builds.
+    roomy = TrialConfig(builds_per_person=2, daily_cap=100)
+    book = ledger(tmp_path)
+    for i in range(6):
+        book.record_build(f"v{i // 2}", "9.9.9.9", now=i)
+    assert book.builds_left(roomy, "new-person", "9.9.9.9", now=DAY + 10) == 2
+    # Each person's own builds are still for good.
+    assert book.builds_left(roomy, "v0", "9.9.9.9", now=DAY + 10) == 0
+
+
+def test_the_ip_count_survives_a_restart_within_the_day(tmp_path):
+    roomy = TrialConfig(builds_per_person=2, daily_cap=100)
+    for i in range(6):
+        ledger(tmp_path).record_build(f"v{i // 2}", "9.9.9.9", now=i)
+    assert ledger(tmp_path).builds_left(roomy, "new-person", "9.9.9.9", now=10) == 0
+
+
+def test_an_old_lifetime_ip_count_is_dropped(tmp_path):
+    # Files written before the per-day count kept a lifetime one under "ips".
+    (tmp_path / "trial.json").write_text('{"ips": {"9.9.9.9": 40}}')
+    book = ledger(tmp_path)
+    assert book.builds_left(ON, "new-person", "9.9.9.9", now=0) == 2
+
+
+def test_claim_build_counts_the_ip_for_today(tmp_path):
+    one_each = TrialConfig(builds_per_person=1, daily_cap=100)
+    book = ledger(tmp_path)
+    for i in range(3):
+        assert book.claim_build(one_each, f"v{i}", "9.9.9.9", now=i)
+    assert not book.claim_build(one_each, "v3", "9.9.9.9", now=5)
+    assert book.claim_build(one_each, "v3", "9.9.9.9", now=DAY + 5)
+
+
 def test_the_daily_cap_covers_everyone_and_resets_next_day(tmp_path):
     book = ledger(tmp_path)
     for i in range(5):
