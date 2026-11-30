@@ -2,7 +2,8 @@
 
 Off until VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are set (Fly secrets).
 VAPID_SUBJECT is optional, a mailto: or https: address push services can
-reach about problems; it defaults to https://vyskar.com.
+reach about problems; it defaults to https://vyskar.com. A bare email such
+as nishant@vyskar.com is taken as mailto:nishant@vyskar.com.
 
 Make a key pair once with:
   uv run python -m api.push
@@ -26,6 +27,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from api.env import report_bad_setting
 from api.jobs import FINISHED_STATUSES, JOB_FINISHED_HOOKS, get_job
 from config import Settings, get_settings
 from tools.gate import percent_text
@@ -78,8 +80,44 @@ class PushConfig:
         return cls(
             public_key=os.getenv("VAPID_PUBLIC_KEY", "").strip(),
             private_key=os.getenv("VAPID_PRIVATE_KEY", "").strip(),
-            subject=os.getenv("VAPID_SUBJECT", "").strip() or DEFAULT_SUBJECT,
+            subject=vapid_subject(os.getenv("VAPID_SUBJECT", "")),
         )
+
+
+def vapid_subject(raw: str) -> str:
+    """VAPID_SUBJECT in the form pywebpush signs with.
+
+    pywebpush (through py_vapid) refuses any subject that is not
+    mailto:<email> or https://<host> with nothing after the host, and it
+    refuses before sending, so a subject like "nishant@vyskar.com" or
+    "https://vyskar.com/" stopped every push, with nothing in the logs
+    (push_job_finished treats a failed push as a missed one). A bare email
+    gets mailto:, a trailing slash is dropped, and anything still not
+    accepted falls back to the default with a bad_setting event."""
+    value = raw.strip()
+    if not value:
+        return DEFAULT_SUBJECT
+    if value.lower().startswith("mailto:"):
+        value = "mailto:" + value[len("mailto:") :].strip()
+    elif "@" in value and ":" not in value:
+        value = "mailto:" + value
+    elif value.lower().startswith("https://"):
+        value = value.rstrip("/")
+    if not _subject_accepted(value):
+        report_bad_setting(
+            "VAPID_SUBJECT", raw, problem="not_mailto_or_https", using=DEFAULT_SUBJECT
+        )
+        return DEFAULT_SUBJECT
+    return value
+
+
+def _subject_accepted(subject: str) -> bool:
+    """The same check pywebpush runs when it signs a push."""
+    try:
+        from py_vapid import _check_sub
+    except ImportError:  # a py_vapid without it: let pywebpush decide
+        return True
+    return _check_sub(subject)
 
 
 class PushStore:
