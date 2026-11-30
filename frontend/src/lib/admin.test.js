@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UNREACHABLE } from './errors'
-import { NotAllowed, formatConfidence, formatCost, getFeedback, loadToken, saveToken } from './admin'
+import { NotAllowed, formatConfidence, formatCost, getFeedback, loadToken, paidWith, saveToken } from './admin'
 
 beforeEach(() => sessionStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -66,5 +66,18 @@ describe('getFeedback', () => {
   it('keeps the token when Vyskar cannot be reached', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Load failed'))
     await expect(getFeedback('t')).rejects.not.toBeInstanceOf(NotAllowed)
+  })
+})
+
+describe('paidWith', () => {
+  it('names free and bought builds', () => {
+    expect(paidWith({ trial: true, paid: false })).toBe('Free build')
+    expect(paidWith({ trial: false, paid: true })).toBe('Bought build')
+  })
+
+  it('says nothing for builds on the visitor\'s own key or older snapshots', () => {
+    expect(paidWith({ trial: false, paid: false })).toBe('')
+    expect(paidWith({ trial: false })).toBe('')
+    expect(paidWith(null)).toBe('')
   })
 })

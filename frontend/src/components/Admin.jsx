@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { NotAllowed, formatConfidence, formatCost, formatWhen, getFeedback, loadToken, saveToken } from '../lib/admin.js'
+import { NotAllowed, formatConfidence, formatCost, formatWhen, getFeedback, loadToken, paidWith, saveToken } from '../lib/admin.js'
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -49,12 +49,13 @@ function Build({ build }) {
   if (!build) return null
   const cost = formatCost(build.cost_usd)
   const confidence = formatConfidence(build.confidence)
+  const paid = paidWith(build)
   return (
     <div className="mt-3 flex flex-col gap-1 rounded-xl border border-line-2 bg-ink-2 px-3 py-2 text-sm">
       {build.prompt && <p className="text-fg">{build.prompt}</p>}
       <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
         {build.status && <span>Status: {build.status}</span>}
-        {build.trial && <span>Free build</span>}
+        {paid && <span>{paid}</span>}
         {cost && <span>Cost: {cost}</span>}
         {confidence && <span>Confidence: {confidence}</span>}
       </p>
