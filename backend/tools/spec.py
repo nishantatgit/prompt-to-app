@@ -31,17 +31,28 @@ def _write_json(path: Path, value) -> None:
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
 
 
+def _read_json(path: Path):
+    """The file's JSON, or None when it is missing or not valid JSON."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def read_spec(job_dir: Path) -> dict | None:
-    """The saved spec, or None when the folder has none."""
+    """The saved spec, or None when the folder has none. A file that is not
+    valid JSON reads as missing, and history keeps only well formed entries,
+    so a damaged spec never stops a build with an internal error."""
     folder = Path(job_dir) / SPEC_DIR
     if not folder.is_dir():
         return None
-    spec = {}
-    for key, name in FILES.items():
-        path = folder / name
-        spec[key] = json.loads(path.read_text()) if path.exists() else None
-    history = folder / HISTORY
-    spec["history"] = json.loads(history.read_text()) if history.exists() else []
+    spec = {key: _read_json(folder / name) for key, name in FILES.items()}
+    history = _read_json(folder / HISTORY)
+    spec["history"] = (
+        [h for h in history if isinstance(h, dict) and isinstance(h.get("prompt"), str)]
+        if isinstance(history, list)
+        else []
+    )
     return spec
 
 
@@ -75,7 +86,7 @@ def readme(state: dict, history: list[dict]) -> str:
     lines += ["Written by Vyskar. The JSON files next to this one are the source of truth.", ""]
 
     lines += ["## Prompts", ""]
-    lines += [f"{i}. {h['prompt']} ({h['at'][:10]})" for i, h in enumerate(history, 1)]
+    lines += [f"{i}. {h['prompt']} ({str(h.get('at', ''))[:10]})" for i, h in enumerate(history, 1)]
 
     lines += ["", "## Requirements", ""]
     for r in requirements.get("requirements", []):

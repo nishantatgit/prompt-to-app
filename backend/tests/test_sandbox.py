@@ -69,3 +69,30 @@ def test_works_on_a_real_workspace(tmp_path):
     sandbox = Sandbox(job_dir)
     assert "src/App.jsx" in sandbox.list_files().splitlines()
     assert "package.json" in sandbox.list_files().splitlines()
+
+
+def test_the_spec_folder_can_be_read_but_not_changed(sandbox):
+    (sandbox.root / "spec").mkdir()
+    (sandbox.root / "spec" / "history.json").write_text("[]")
+    assert sandbox.read_file("spec/history.json") == "[]"
+    for path in ("spec/history.json", "./spec/new.json", "src/../spec/history.json", "spec"):
+        with pytest.raises(ToolError, match="Vyskar's record of the app"):
+            sandbox.write_file(path, "oops")
+    with pytest.raises(ToolError, match="Vyskar's record of the app"):
+        sandbox.edit_file("spec/history.json", "[]", "oops")
+    assert (sandbox.root / "spec" / "history.json").read_text() == "[]"
+    assert not (sandbox.root / "spec" / "new.json").exists()
+
+
+def test_files_named_like_spec_outside_the_folder_can_be_written(sandbox):
+    sandbox.write_file("tests/e2e/F1-AC1-E1.spec.js", "x")
+    sandbox.write_file("src/spec/notes.txt", "y")
+    assert sandbox.read_file("src/spec/notes.txt") == "y"
+
+
+def test_the_model_gets_an_error_answer_for_a_spec_write(sandbox):
+    from tools.file_tools import make_file_tools
+
+    write = next(t for t in make_file_tools(sandbox) if t.name == "write_file")
+    answer = write.invoke({"path": "spec/history.json", "content": "oops"})
+    assert answer.startswith("Error:") and "do not change it" in answer

@@ -79,3 +79,13 @@ def test_a_change_keeps_the_apps_name_and_adds_only_the_change_to_history(tmp_pa
         "A guestbook where visitors leave notes",
         "Add a dark mode",
     ]
+
+
+def test_an_app_with_a_damaged_history_says_it_cannot_be_changed(tmp_path):
+    def broken_download(token, deployment, dest):
+        (dest / "spec").mkdir(exist_ok=True)
+        (dest / "spec" / "history.json").write_text('[{"prompt": ')
+
+    out = change(tmp_path, download=broken_download)
+    assert out == {"errors": [NO_SPEC.format(name="gb-311a1a")]}
+    assert after_load_app(out) == "__end__"
