@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from api.env import env_int
 from api.jobs import get_job
-from api.limits import client_ip
+from api.limits import HourlyCounter, client_ip
 from api.trial import TrialConfig
 from config import Settings, get_settings
 
@@ -192,14 +192,30 @@ def join_waitlist(
     return {"ok": True}
 
 
+# Wrong admin tokens a network may send in an hour. Without a cap, anyone
+# could keep guessing ADMIN_TOKEN as fast as the API answers. Right tokens
+# are not counted, so the admin page can reload as often as it likes.
+ADMIN_MISSES_PER_HOUR = 10
+ADMIN_LOCKED = "Too many wrong tokens from your network. Try again in an hour."
+_admin_misses = HourlyCounter()
+
+
 @router.get("/admin/feedback")
 def read_feedback(
-    authorization: str = Header(default=""), settings: Settings = Depends(get_settings)
+    request: Request,
+    authorization: str = Header(default=""),
+    settings: Settings = Depends(get_settings),
 ):
+    ip = client_ip(request)
+    # Checked before the token, so a locked out network learns nothing,
+    # not even from a right guess.
+    if _admin_misses.full(ip, ADMIN_MISSES_PER_HOUR):
+        raise HTTPException(status_code=429, detail=ADMIN_LOCKED)
     token = os.getenv("ADMIN_TOKEN", "")
     given = authorization.removeprefix("Bearer ").strip()
     # Compared as bytes: compare_digest raises on non-ASCII text, which would
     # turn a mistyped or pasted token into a 500 instead of a 401.
     if not token or not hmac.compare_digest(given.encode(), token.encode()):
+        _admin_misses.allow(ip, ADMIN_MISSES_PER_HOUR)
         raise HTTPException(status_code=401, detail="Not allowed.")
     return {"feedback": feedback_store(settings).all()}

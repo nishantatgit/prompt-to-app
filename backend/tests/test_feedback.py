@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from agents.usage import UsageMeter
 from api import feedback, jobs, routes
+from api.limits import HourlyCounter
 from api.trial import TrialConfig, TrialLedger
 
 
@@ -23,6 +24,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FREE_TRIAL_BUILDS", "2")
     monkeypatch.setenv("ADMIN_TOKEN", "admin-secret")
     monkeypatch.setattr(feedback, "_store", None)
+    monkeypatch.setattr(feedback, "_admin_misses", HourlyCounter())
     monkeypatch.setattr(routes, "_ledger", None)
     monkeypatch.setattr(routes, "check_key", lambda provider, key: None)
     monkeypatch.setattr(routes, "check_rate_limit", lambda request: None)
@@ -156,6 +158,30 @@ def test_only_the_admin_reads_feedback(client, monkeypatch):
     assert (
         client.get("/api/admin/feedback", headers={"Authorization": "Bearer "}).status_code == 401
     )
+
+
+def test_wrong_admin_tokens_lock_out_the_network_for_an_hour(client):
+    def guess(token, ip="9.9.9.9"):
+        headers = {"Authorization": f"Bearer {token}", "Fly-Client-IP": ip}
+        return client.get("/api/admin/feedback", headers=headers).status_code
+
+    for _ in range(feedback.ADMIN_MISSES_PER_HOUR):
+        assert guess("guess") == 401
+    # Now even the right token is refused, so a lucky guess can't be told apart.
+    assert guess("guess") == 429
+    assert guess("admin-secret") == 429
+    response = client.get(
+        "/api/admin/feedback",
+        headers={"Authorization": "Bearer guess", "Fly-Client-IP": "9.9.9.9"},
+    )
+    assert response.json()["detail"] == feedback.ADMIN_LOCKED
+    # Other networks, and the admin's own, are not affected.
+    assert guess("admin-secret", ip="8.8.8.8") == 200
+
+
+def test_right_admin_tokens_are_never_counted(client):
+    for _ in range(feedback.ADMIN_MISSES_PER_HOUR + 5):
+        assert admin(client).status_code == 200
 
 
 def test_a_non_ascii_token_is_refused_not_a_crash(client):
