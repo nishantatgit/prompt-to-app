@@ -69,6 +69,55 @@ def test_generated_keys_are_a_p256_pair():
     assert Vapid.from_string(private) is not None  # pywebpush can read it
 
 
+@pytest.mark.parametrize(
+    "raw, subject",
+    [
+        ("", "https://vyskar.com"),
+        ("  ", "https://vyskar.com"),
+        ("nishant@vyskar.com", "mailto:nishant@vyskar.com"),
+        (" mailto: nishant@vyskar.com ", "mailto:nishant@vyskar.com"),
+        ("MAILTO:nishant@vyskar.com", "mailto:nishant@vyskar.com"),
+        ("https://vyskar.com/", "https://vyskar.com"),
+        ("https://app.vyskar.com", "https://app.vyskar.com"),
+    ],
+)
+def test_the_subject_is_one_pywebpush_accepts(monkeypatch, raw, subject):
+    monkeypatch.setenv("VAPID_SUBJECT", raw)
+    assert PushConfig.from_env().subject == subject
+
+
+@pytest.mark.parametrize(
+    "raw", ["vyskar.com", "http://vyskar.com", "https://vyskar.com/contact", "nishant"]
+)
+def test_a_subject_pywebpush_would_refuse_falls_back_and_is_logged(monkeypatch, raw):
+    monkeypatch.setattr(push, "report_bad_setting", reported := Recorded())
+    monkeypatch.setenv("VAPID_SUBJECT", raw)
+    assert PushConfig.from_env().subject == "https://vyskar.com"
+    assert reported.calls == [("VAPID_SUBJECT", raw)]
+
+
+class Recorded:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, name, raw, **fields):
+        self.calls.append((name, raw))
+
+
+@pytest.mark.parametrize("raw", ["nishant@vyskar.com", "https://vyskar.com/", "vyskar.com"])
+def test_pywebpush_signs_with_the_subject_from_any_of_these(monkeypatch, raw):
+    # Before, these made every push fail before it was sent.
+    from py_vapid import Vapid
+
+    monkeypatch.setenv("VAPID_SUBJECT", raw)
+    _, private = generate_keys()
+    config = PushConfig.from_env()
+    headers = Vapid.from_string(private).sign(
+        {"sub": config.subject, "aud": "https://fcm.googleapis.com"}
+    )
+    assert headers["Authorization"].startswith("vapid ")
+
+
 # Messages
 
 
