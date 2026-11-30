@@ -44,10 +44,14 @@ class Settings(BaseSettings):
     builder_mode: Literal["pipeline", "loop"] = "pipeline"
 
     def api_key_for(self, provider: Provider) -> str:
+        """Vyskar's own key for provider, without spaces or line breaks around
+        it. A secret set from a file or with echo often ends in a newline, and
+        a key sent with one fails every call as a vague "Connection error."."""
         key = self.anthropic_api_key if provider == "anthropic" else self.openai_api_key
-        if key is None or not key.get_secret_value().strip():
+        value = key.get_secret_value().strip() if key is not None else ""
+        if not value:
             raise ValueError(f"No API key set for provider '{provider}'")
-        return key.get_secret_value()
+        return value
 
     @field_validator("workspaces_dir")
     @classmethod
