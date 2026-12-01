@@ -181,3 +181,12 @@ def test_free_build_counts_live_on_the_volume(client, tmp_path, monkeypatch):
     client.post("/api/build", json={"prompt": "A timer", "provider": "anthropic"})
     reloaded = TrialLedger(tmp_path / "volume" / "trial-usage.json")
     assert reloaded.builds_left(TrialConfig(2, 50), "visitor-1", "testclient") == 1
+
+
+def test_the_bonus_counts_characters_not_utf16_units(client):
+    # The app's hint counts the same way (FeedbackForm.jsx): ten emoji are
+    # ten characters, short of the 20 a bonus needs, though JS's length says 20.
+    short = "\U0001f525" * 10
+    assert client.post("/api/feedback", json={"message": short}).json()["bonus_builds"] == 0
+    long = "\U0001f525" * 20
+    assert client.post("/api/feedback", json={"message": long}).json()["bonus_builds"] == 2

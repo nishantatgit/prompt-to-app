@@ -3,6 +3,13 @@ import { sendFeedback } from '../lib/api.js'
 
 const BONUS_MIN = 20 // characters, as the server counts them
 
+// Python's len() counts characters, but a JS string's length counts UTF-16
+// units, so an emoji is 1 there and 2 here. Counted by character, a message
+// the hint calls long enough also earns the builds on the server.
+function characters(text) {
+  return Array.from(text.trim()).length
+}
+
 function Thumb({ down, ...props }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`h-5 w-5 ${down ? 'rotate-180' : ''}`} {...props}>
@@ -47,7 +54,7 @@ export default function FeedbackForm({ jobId, bonus = 0, withRating = true, with
     )
   }
 
-  const long = message.trim().length >= BONUS_MIN
+  const long = characters(message) >= BONUS_MIN
   return (
     <form onSubmit={send} className="flex flex-col gap-3">
       {withRating && (
