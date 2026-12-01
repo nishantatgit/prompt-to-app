@@ -65,17 +65,31 @@ TRIAL_FINISHED_HOOKS: list = []
 JOB_FINISHED_HOOKS: list = []
 
 
-def _forget_old_jobs(now: float) -> None:
+def _forget_old_jobs(now: float) -> list[Path]:
     """Drop jobs that finished more than FINISHED_JOB_HOURS ago. Call with
-    _lock held."""
+    _lock held. Returns the photos of their live apps, for the caller to
+    delete once the lock is released: only a remembered job serves its photo,
+    so a forgotten job's photo would only take up room on the volume."""
     cutoff = now - FINISHED_JOB_HOURS * 3600
     old = [
         job_id
         for job_id, job in _jobs.items()
         if job["status"] in FINISHED_STATUSES and (job["finished_at"] or now) < cutoff
     ]
+    photos = []
     for job_id in old:
-        del _jobs[job_id]
+        path = (_jobs.pop(job_id).get("state") or {}).get("screenshot_path")
+        if path:
+            photos.append(Path(path))
+    return photos
+
+
+def _delete_photos(photos: list[Path]) -> None:
+    for path in photos:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass  # tools/screenshot.py's weekly sweep gets it later
 
 
 def create_job(
@@ -87,7 +101,7 @@ def create_job(
     paid: bool = False,
 ) -> None:
     with _lock:
-        _forget_old_jobs(time.time())
+        forgotten_photos = _forget_old_jobs(time.time())
         _jobs[job_id] = {
             "job_id": job_id,
             "prompt": prompt,
@@ -110,6 +124,7 @@ def create_job(
             "created_at": time.time(),
             "state": {},
         }
+    _delete_photos(forgotten_photos)
 
 
 def get_job(job_id: str) -> dict | None:

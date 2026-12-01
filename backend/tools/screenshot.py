@@ -7,8 +7,9 @@ from tools.commands import run_command
 
 SCRIPT = Path(__file__).with_name("screenshot.cjs")
 TIMEOUT_SECONDS = 60
-# Photos are only shown while a build's job is remembered, which is until the
-# server restarts, so a week is plenty.
+# A photo is only shown while its build's job is remembered. api/jobs.py
+# deletes it when it forgets the job (FINISHED_JOB_HOURS after the build), so
+# this sweep only catches photos left by a restart, which forgets every job.
 KEEP_SECONDS = 7 * 24 * 3600
 
 
