@@ -1,3 +1,4 @@
+import ipaddress
 import math
 import threading
 import time
@@ -14,12 +15,29 @@ _hits: dict[str, deque] = defaultdict(deque)
 _lock = threading.Lock()
 
 
+def network_key(ip: str) -> str:
+    """The network an address belongs to, for counting builds and tries.
+    An IPv4 address is its own network. An IPv6 address counts as its /64:
+    one home or phone line is handed a whole /64 and can pick a new address
+    in it at will, so counting single IPv6 addresses would let one person
+    reset every per-network limit by changing address."""
+    try:
+        address = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        return ip  # not an address: counted as given
+    if address.version == 6 and address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    if address.version == 6:
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return str(address)
+
+
 def client_ip(request: Request) -> str:
     # Fly's proxy sets Fly-Client-IP. request.client is the proxy locally.
     ip = request.headers.get("fly-client-ip")
-    if ip:
-        return ip
-    return request.client.host if request.client else "unknown"
+    if not ip:
+        ip = request.client.host if request.client else "unknown"
+    return network_key(ip)
 
 
 def wait_message(seconds: int) -> str:
