@@ -7,6 +7,7 @@
 // missing: no push, and nothing on screen, since the build works the same.
 
 import { getPush, watchJobWithPush } from './api.js'
+import { activeRegistration } from './serviceWorker.js'
 
 export function pushSupported() {
   return (
@@ -61,7 +62,9 @@ export async function watchBuild(jobId) {
   try {
     const key = await publicKey()
     if (!key) return false
-    const registration = await navigator.serviceWorker.getRegistration()
+    // Waits for a worker that is still installing, as on a first visit:
+    // subscribe() fails until it is active.
+    const registration = await activeRegistration()
     if (!registration) return false
     let subscription = await registration.pushManager.getSubscription()
     if (subscription && !sameKey(subscription, key)) {
