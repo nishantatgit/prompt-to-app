@@ -25,7 +25,7 @@ function fakeBrowser() {
   vi.stubGlobal('Notification', { permission: 'granted' })
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: { getRegistration: vi.fn().mockResolvedValue({ pushManager }) },
+    value: { getRegistration: vi.fn().mockResolvedValue({ active: {}, pushManager }) },
   })
   return { pushManager, subscription }
 }
@@ -89,5 +89,25 @@ describe('watchBuild', () => {
 
     expect(await watchBuild('job-1')).toBe(false)
     expect(getPush).not.toHaveBeenCalled()
+  })
+})
+
+describe('watchBuild on a first visit', () => {
+  it('subscribes once the service worker that is still installing is active', async () => {
+    const { pushManager } = fakeBrowser()
+    // Like a real browser: subscribing before the worker is active fails.
+    const notYet = {
+      getSubscription: vi.fn().mockResolvedValue(null),
+      subscribe: vi.fn().mockRejectedValue(new DOMException('no active Service Worker', 'InvalidStateError')),
+    }
+    const installing = { active: null, pushManager: notYet }
+    navigator.serviceWorker.getRegistration.mockResolvedValue(installing)
+    navigator.serviceWorker.ready = Promise.resolve({ active: {}, pushManager })
+    vi.mocked(getPush).mockResolvedValue({ enabled: true, public_key: KEY })
+
+    expect(await watchBuild('job-1')).toBe(true)
+    expect(notYet.subscribe).not.toHaveBeenCalled()
+    expect(pushManager.subscribe).toHaveBeenCalledOnce()
+    expect(watchJobWithPush).toHaveBeenCalledWith('job-1', { endpoint: 'https://push.example/1' })
   })
 })

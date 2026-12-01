@@ -6,6 +6,8 @@
 // Web Push instead. Both use the job id as the tag, so a device that gets
 // both shows one notification.
 
+import { activeRegistration } from './serviceWorker.js'
+
 export function notificationsSupported() {
   return typeof window !== 'undefined' && 'Notification' in window
 }
@@ -47,7 +49,9 @@ export async function notifyBuildDone(job) {
     data: { url: message.url },
   }
   try {
-    const registration = await navigator.serviceWorker?.getRegistration()
+    // Only an active worker can show it; one still installing would throw
+    // and lose the notification, so the page shows it itself instead.
+    const registration = await activeRegistration(0)
     if (registration) await registration.showNotification(message.title, options)
     else new Notification(message.title, options)
   } catch {
