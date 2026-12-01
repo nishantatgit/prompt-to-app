@@ -108,3 +108,33 @@ def test_hourly_counter_forgets_networks_with_no_recent_try():
     assert counter.keys() == {"6.6.6.6", "7.7.7.7"}
     counter.clear()
     assert counter.keys() == set()
+
+
+def test_ipv4_addresses_are_their_own_network():
+    assert limits.client_ip(request(fly_ip="9.9.9.9")) == "9.9.9.9"
+    assert limits.client_ip(request(ip="127.0.0.1")) == "127.0.0.1"
+
+
+def test_ipv6_addresses_count_by_their_64():
+    a = limits.client_ip(request(fly_ip="2405:201:abcd:12:1111:2222:3333:4444"))
+    b = limits.client_ip(request(fly_ip="2405:201:abcd:12:9999:8888:7777:6666"))
+    other = limits.client_ip(request(fly_ip="2405:201:abcd:13::1"))
+    assert a == b == "2405:201:abcd:12::/64"
+    assert other != a
+
+
+def test_ipv4_mapped_ipv6_counts_as_the_ipv4_address():
+    assert limits.client_ip(request(fly_ip="::ffff:9.9.9.9")) == "9.9.9.9"
+
+
+def test_something_that_is_not_an_address_is_kept_as_given():
+    assert limits.client_ip(request(fly_ip="not-an-ip")) == "not-an-ip"
+    assert limits.network_key("unknown") == "unknown"
+
+
+def test_new_ipv6_addresses_in_one_64_share_the_build_limit(clock):
+    for n in range(3):
+        limits.check_rate_limit(request(fly_ip=f"2405:201:abcd:12::{n + 1}"))
+    with pytest.raises(HTTPException):
+        limits.check_rate_limit(request(fly_ip="2405:201:abcd:12::99"))
+    limits.check_rate_limit(request(fly_ip="2405:201:abcd:99::1"))  # another line, not limited
