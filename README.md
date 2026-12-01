@@ -83,19 +83,66 @@ Note: I will make the app accessible for alpha testing and keep posting the test
 ---
 
 ## Tech Stack of the working app built by prompt-to-app
-- ReactJS (Frontend)
+- ReactJS with Vite (Frontend, from `backend/templates/react-vite`)
 - TailwindCSS (UI Styling)
-- FastAPI (Backend)
-- Supabase (Persistence)
-- Vercel App ( Deployment)
+- Supabase (Persistence and logins, only for apps that need them)
+- Vercel (Deployment)
 
 ---
 
-## Tech stack of prompt-to-app
-- ReactJS (Frontend)
-- TailwindCSS(UI Styling)
-- FastAPI (backend)
-- Supabase (Persistence, Auth)
-- LLM ( Bring your own key , vendor agnostic)
+## Tech stack of prompt-to-app (Vyskar)
+- ReactJS with Vite (Frontend, app.vyskar.com on Vercel)
+- TailwindCSS (UI Styling)
+- FastAPI (Backend, api.vyskar.com on Fly)
 - Agentic AI Framework (LangGraph)
-- Deployment (TBD)
+- LLM (Anthropic or OpenAI: bring your own key, or builds on Vyskar's key)
+- SQLite on Fly's volume (build credits, feedback, push subscriptions, free build counts)
+- Playwright (tests every generated app before it is shown, and takes its photo)
+
+---
+
+## What is in this repo
+
+| Folder | What it is |
+|---|---|
+| `backend/` | The API and the agents that plan, build, test and deploy an app (FastAPI and LangGraph) |
+| `frontend/` | The app at app.vyskar.com (React, Vite, Tailwind), also the installable web app |
+| `landing/` | vyskar.com and its Hindi page at vyskar.com/hi/ |
+| `benchmark/` | Playwright specs for the 25 apps above, and the scorer |
+| `android/` | The Play Store app: app.vyskar.com in a Trusted Web Activity |
+
+---
+
+## Running it locally
+
+You need [uv](https://docs.astral.sh/uv/) (it installs the Python the backend asks for) and Node 22 with yarn.
+
+**Backend** (http://localhost:8000):
+
+```sh
+cd backend
+cp .env.example .env
+uv sync
+STUB_LLM=true uv run uvicorn api.main:app --reload
+```
+
+`STUB_LLM=true` answers every model call from canned answers in `backend/agents/stubs`, so no AI key is needed and nothing is spent. The canned answers quote the benchmark prompt word for word, so a stub build needs that exact prompt, such as `A tip calculator: bill amount, tip percent, number of people` for the default `STUB_SCENARIO=tip-calculator`. Without `VERCEL_TOKEN` an app is built and tested but not deployed. Everything else in `.env.example` is off until set.
+
+**Frontend** (http://localhost:5173):
+
+```sh
+cd frontend
+yarn install
+yarn dev
+```
+
+The dev server sends `/api` to the backend on port 8000, so the two work together with no other setting. `make backend-dev` and `make frontend-dev` from the repo root do the same, without the stub.
+
+**Tests**:
+
+```sh
+cd backend && uv run pytest -q
+cd frontend && yarn test && yarn lint && yarn build
+```
+
+Both use stubs and mocks only: they never call a real AI provider.
