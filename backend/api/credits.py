@@ -13,6 +13,7 @@ while bought builds can still be spent and restored.
 
 import json
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -123,6 +124,20 @@ def open_store() -> CreditStore | None:
     return _store
 
 
+# Razorpay refuses an order whose receipt is longer than 40 characters, and
+# asks for each receipt to be different.
+MAX_RECEIPT_CHARS = 40
+
+
+def order_receipt(pack_id: str, visitor: str) -> str:
+    """A short receipt for an order: the pack, the start of the visitor id and
+    a random part, so buying the same pack again gets a new one. Cut to fit
+    Razorpay's 40 characters, so a long pack id in CREDIT_PACKS can't make
+    every order for it fail."""
+    tail = f"-{visitor[:12]}-{secrets.token_hex(4)}"
+    return f"{pack_id[: MAX_RECEIPT_CHARS - len(tail)]}{tail}"
+
+
 def visitor_of(request: Request) -> str:
     return request.headers.get(VISITOR_HEADER, "").strip()[:64]
 
@@ -165,7 +180,7 @@ def create_order(req: OrderRequest, request: Request, settings: Settings = Depen
             config.key_id,
             config.secret,
             amount,
-            receipt=f"{pack['id']}-{visitor[:20]}",
+            receipt=order_receipt(pack["id"], visitor),
             notes={"visitor": visitor, "pack": pack["id"], "builds": str(pack["builds"])},
         )
     except Exception:

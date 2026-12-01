@@ -206,6 +206,31 @@ def test_packs_and_prices_come_from_settings(client, monkeypatch):
     assert client.post("/api/credits/order", json={"pack": "starter"}).status_code == 400
 
 
+def test_receipts_fit_razorpay_and_differ_each_order(client, monkeypatch):
+    long_id = "monthly-pack-for-whole-teams-and-colleges"
+    monkeypatch.setenv("CREDIT_PACKS", json.dumps([{"id": long_id, "builds": 9, "price_inr": 999}]))
+    receipts = []
+    monkeypatch.setattr(
+        razorpay,
+        "create_order",
+        lambda key_id, secret, amount, receipt, notes: (
+            receipts.append(receipt) or {"id": f"order_{len(receipts)}"}
+        ),
+    )
+    long_visitor = {"X-Vyskar-Visitor": "v" * 64}
+    for _ in range(2):
+        response = client.post("/api/credits/order", json={"pack": long_id}, headers=long_visitor)
+        assert response.status_code == 200
+    assert all(len(r) <= credits.MAX_RECEIPT_CHARS for r in receipts)
+    assert all(r.startswith("monthly-pack") for r in receipts)
+    assert receipts[0] != receipts[1]
+
+
+def test_a_short_receipt_keeps_the_whole_pack_id():
+    receipt = credits.order_receipt("starter", "visitor-1")
+    assert receipt.startswith("starter-visitor-1-") and len(receipt) <= 40
+
+
 def test_a_forged_payment_adds_nothing(client, monkeypatch):
     _, proof = buy(client, monkeypatch)
     proof["razorpay_signature"] = sign(proof["razorpay_order_id"], "pay_1", secret="guess")
