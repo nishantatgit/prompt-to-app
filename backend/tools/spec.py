@@ -75,7 +75,8 @@ def readme(state: dict, history: list[dict]) -> str:
     lines += ["Written by Vyskar. The JSON files next to this one are the source of truth.", ""]
 
     lines += ["## Prompts", ""]
-    lines += [f"{i}. {h['prompt']} ({h['at'][:10]})" for i, h in enumerate(history, 1)]
+    for i, h in enumerate(history, 1):
+        lines += prompt_item(i, h)
 
     lines += ["", "## Requirements", ""]
     for r in requirements.get("requirements", []):
@@ -107,6 +108,16 @@ def readme(state: dict, history: list[dict]) -> str:
     if confidence is not None:
         lines += ["", f"Last run: {percent_text(confidence)}% of tests passed."]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def prompt_item(number: int, entry: dict) -> list[str]:
+    """One numbered prompt for the README. A prompt can run over several
+    lines (answers to Vyskar's questions are added below it), so the date
+    goes on the first line and the rest is indented to stay inside the item."""
+    first, *rest = (entry.get("prompt") or "").strip().splitlines() or [""]
+    item = [f"{number}. {first.strip()} ({str(entry.get('at', ''))[:10]})"]
+    item += [f"   {line.rstrip()}" if line.strip() else "" for line in rest]
+    return item
 
 
 def make_save_spec():
