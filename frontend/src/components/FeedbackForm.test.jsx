@@ -38,4 +38,20 @@ describe('FeedbackForm', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByText(/Thank you!/).className).toContain('text-accent')
   })
+
+  it('promises the bonus only when the server will count the message as long enough', () => {
+    render(<FeedbackForm bonus={2} withRating={false} autoOpen />)
+    const box = screen.getByLabelText('Your feedback')
+    // Ten emoji: 20 UTF-16 units, but only 10 characters to the server.
+    fireEvent.change(box, { target: { value: '\u{1F525}'.repeat(10) } })
+    expect(screen.getByText(/Write a sentence or two/)).toBeTruthy()
+    fireEvent.change(box, { target: { value: '\u{1F525}'.repeat(20) } })
+    expect(screen.getByText(/Sending this gets you 2 more free builds/)).toBeTruthy()
+  })
+
+  it('does not count the spaces around a message toward the bonus', () => {
+    render(<FeedbackForm bonus={2} withRating={false} autoOpen />)
+    fireEvent.change(screen.getByLabelText('Your feedback'), { target: { value: `   ${'a'.repeat(19)}   ` } })
+    expect(screen.getByText(/Write a sentence or two/)).toBeTruthy()
+  })
 })
