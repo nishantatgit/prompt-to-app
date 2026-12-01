@@ -63,6 +63,31 @@ def test_the_readme_explains_the_app_to_a_person(tmp_path):
     assert "Last run: 100% of tests passed." in text
 
 
+def test_a_prompt_with_answers_stays_one_item_in_the_readme(tmp_path):
+    from agents.clarifier import with_answers
+
+    first = with_answers(
+        "A todo list",
+        [{"question": "Who uses it?", "answer": "Just me"}],
+    )
+    write_spec(tmp_path, guestbook_state(tmp_path, prompt=first), now=0)
+    later = guestbook_state(tmp_path, prompt="Add due dates")
+    later["job_id"] = "26-11-15-2-bbbbbb2222"
+    write_spec(tmp_path, later, now=86400)
+
+    text = (tmp_path / "spec" / "README.md").read_text()
+    prompts = text.split("## Prompts\n\n")[1].split("\n\n## ")[0]
+    assert prompts == (
+        "1. A todo list (1970-01-01)\n"
+        "\n"
+        "   More details:\n"
+        "   - Who uses it? Just me\n"
+        "2. Add due dates (1970-01-02)"
+    )
+    # The history itself keeps each prompt exactly as it was sent.
+    assert read_spec(tmp_path)["history"][0]["prompt"] == first
+
+
 def test_a_folder_without_a_spec_reads_as_none(tmp_path):
     assert read_spec(tmp_path) is None
 
