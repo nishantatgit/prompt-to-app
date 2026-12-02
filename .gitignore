@@ -1,1 +1,4 @@
 workspaces
+
+# macOS Finder metadata: lists local folders, never part of the project
+.DS_Store
