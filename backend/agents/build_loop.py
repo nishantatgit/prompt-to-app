@@ -115,9 +115,12 @@ def make_build_loop(
                             )
                         )
                         continue
-                    messages.append(tool.invoke(call))
+                    answer = tool.invoke(call)
+                    messages.append(answer)
+                    # Malformed or failed calls come back as "Error: ...": nothing was written.
+                    failed = str(answer.content).startswith("Error:")
                     path = call["args"].get("path")
-                    if call["name"] in WRITE_TOOLS and path and path not in written:
+                    if call["name"] in WRITE_TOOLS and not failed and path and path not in written:
                         written.append(path)
                 continue
 

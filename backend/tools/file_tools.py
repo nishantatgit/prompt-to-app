@@ -8,6 +8,7 @@ from collections.abc import Callable
 from functools import wraps
 
 from langchain_core.tools import BaseTool, StructuredTool
+from pydantic import ValidationError
 
 from tools.sandbox import Sandbox, ToolError
 
@@ -22,6 +23,25 @@ def _safe(fn: Callable[..., str]) -> Callable[..., str]:
             return f"Error: {e}"
 
     return call
+
+
+def _bad_arguments(name: str, arguments: tuple[str, ...]) -> Callable[[ValidationError], str]:
+    """The answer to a call whose arguments don't fit the tool, such as one
+    with `new` left out of edit_file or a reply cut off mid call. Without it
+    LangChain raises, and one malformed call fails the whole build."""
+
+    def answer(error: ValidationError) -> str:
+        problems = []
+        for item in error.errors():
+            field = ".".join(str(part) for part in item.get("loc", ())) or "the arguments"
+            if item.get("type") == "missing":
+                problems.append(f"{field} is missing")
+            else:
+                problems.append(f"{field} must be text")
+        wanted = ", ".join(arguments) if arguments else "no arguments"
+        return f"Error: {name} could not run: {'; '.join(problems)}. It takes {wanted}."
+
+    return answer
 
 
 def make_file_tools(sandbox: Sandbox) -> list[BaseTool]:
@@ -52,7 +72,11 @@ def make_file_tools(sandbox: Sandbox) -> list[BaseTool]:
         ),
         (list_files, "List the project's files, one path per line."),
     ]
-    return [
-        StructuredTool.from_function(func=_safe(fn), name=fn.__name__, description=description)
-        for fn, description in specs
-    ]
+    tools = []
+    for fn, description in specs:
+        tool = StructuredTool.from_function(
+            func=_safe(fn), name=fn.__name__, description=description
+        )
+        tool.handle_validation_error = _bad_arguments(tool.name, tuple(tool.args))
+        tools.append(tool)
+    return tools
