@@ -128,11 +128,11 @@ export default function App() {
     <div className="min-h-screen bg-ink text-fg">
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 py-5">
-          <a href="#top" className="flex items-center gap-3 font-display text-xl font-bold tracking-[0.1em] text-fg no-underline">
+          <a href="#top" className="flex min-h-11 items-center gap-3 font-display text-xl font-bold tracking-[0.1em] text-fg no-underline">
             <LogoMark />
             VYSKAR
           </a>
-          <nav aria-label="Main" className="flex flex-wrap items-center gap-7 text-[15px]">
+          <nav aria-label="Main" className="flex flex-wrap items-center gap-x-7 gap-y-2 text-[15px] *:inline-flex *:min-h-11 *:items-center">
             <a href="#how" className="text-muted no-underline hover:text-accent-hover">How it works</a>
             <a href="#proof" className="text-muted no-underline hover:text-accent-hover">Why Vyskar</a>
             <a href="#benchmark" className="text-muted no-underline hover:text-accent-hover">Benchmark</a>
@@ -213,7 +213,7 @@ export default function App() {
                 Vyskar is scored every week against a fixed benchmark of 25 apps, from a tip calculator to a live chat
                 room. The prompts never change, so the score means something.
               </p>
-              <a href={REPO_URL} className="text-base font-medium text-fg hover:text-accent-hover">Follow the build on GitHub</a>
+              <a href={REPO_URL} className="inline-flex min-h-11 items-center text-base font-medium text-fg hover:text-accent-hover">Follow the build on GitHub</a>
             </div>
             <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-1.5 rounded-2xl border border-line bg-card p-7">
               <div className="flex items-baseline justify-between gap-4 border-b border-line pb-[18px]">
@@ -252,7 +252,7 @@ export default function App() {
             <LogoMark size={22} />
             VYSKAR
           </span>
-          <div className="flex flex-wrap gap-6">
+          <div className="flex flex-wrap gap-x-6 *:inline-flex *:min-h-11 *:items-center">
             <a href={X_URL} className="text-muted no-underline hover:text-accent-hover">Follow on X</a>
             <a href={REPO_URL} className="text-muted no-underline hover:text-accent-hover">GitHub</a>
           </div>
