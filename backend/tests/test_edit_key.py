@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from agents.deploy import make_deploy
 from api import jobs, routes
+from api.limits import HourlyCounter
 from tools import edit_key, vercel
 
 KEY = "k" * 43
@@ -29,6 +30,7 @@ def client(tmp_path, monkeypatch):
     )
     submitted = []
     stored = {"notes-abc123": HASH, "old-app-111111": None}
+    reads = []
     monkeypatch.setenv("VERCEL_TOKEN", "tok")
     monkeypatch.setattr(routes, "check_key", lambda provider, key: None)
     monkeypatch.setattr(routes, "check_rate_limit", lambda request: None)
@@ -36,16 +38,25 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(routes, "make_models", lambda *a: None)
     monkeypatch.setattr(routes, "build_graph", lambda *a, **kw: None)
     monkeypatch.setattr(routes, "submit", lambda *a: submitted.append(a))
-    monkeypatch.setattr(routes, "get_project_env", lambda token, app, key: stored[app])
+    monkeypatch.setattr(routes, "_change_checks", HourlyCounter())
+
+    def read(token, app, key):
+        reads.append(app)
+        return stored[app]
+
+    monkeypatch.setattr(routes, "get_project_env", read)
     # the default argument was bound at import; route the check through the fake
     real = routes.check_edit_key
     monkeypatch.setattr(
-        routes, "check_edit_key", lambda app, key: real(app, key, read=routes.get_project_env)
+        routes,
+        "check_edit_key",
+        lambda app, key, **kw: real(app, key, read=routes.get_project_env, **kw),
     )
     app.dependency_overrides[routes.get_settings] = lambda: settings
     app.dependency_overrides[routes.get_agent_limits] = lambda: None
     c = TestClient(app)
     c.submitted = submitted
+    c.reads = reads
     yield c
     app.dependency_overrides.clear()
 
@@ -73,6 +84,40 @@ def test_anyone_else_is_refused_before_any_work(client):
     assert build(client, app="notes-abc123", edit_key="guess").status_code == 403
     assert build(client, app="notes-abc123").status_code == 403
     assert client.submitted == []
+
+
+def test_a_change_without_a_key_is_refused_without_asking_vercel(client):
+    assert build(client, app="notes-abc123").status_code == 403
+    assert build(client, app="notes-abc123", edit_key="").status_code == 403
+    assert client.reads == []
+
+
+def test_change_checks_are_capped_per_network(client):
+    def change(ip, key="guess"):
+        return client.post(
+            "/api/build",
+            json={
+                "prompt": "Add a dark mode",
+                "provider": "anthropic",
+                "api_key": "sk-ant-x",
+                "app": "notes-abc123",
+                "edit_key": key,
+            },
+            headers={"Fly-Client-IP": ip},
+        )
+
+    for _ in range(routes.CHANGE_CHECKS_PER_HOUR):
+        assert change("9.9.9.9").status_code == 403
+    reads = len(client.reads)
+    response = change("9.9.9.9", key=KEY)
+    assert response.status_code == 429
+    assert response.json()["detail"] == routes.TOO_MANY_CHANGES
+    assert response.headers["retry-after"] == "3600"
+    # Refused before Vercel is asked, and nothing was built.
+    assert len(client.reads) == reads
+    assert client.submitted == []
+    # Another network is not affected.
+    assert change("8.8.8.8", key=KEY).status_code == 202
 
 
 def test_apps_without_a_key_cannot_be_changed(client):
