@@ -1,16 +1,37 @@
-# React + Vite
+# Vyskar frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The app at app.vyskar.com: React, Vite and Tailwind, deployed on Vercel. It
+talks to the backend API (api.vyskar.com) and is an installable web app with
+a service worker (`public/sw.js`).
 
-Currently, two official plugins are available:
+## Run it
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```sh
+yarn install
+yarn dev        # http://localhost:5173, /api goes to the backend on localhost:8000
+```
 
-## React Compiler
+Start the backend too (`make backend-dev` from the repo root).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Checks
 
-## Expanding the ESLint configuration
+```sh
+yarn lint       # ESLint
+yarn test       # Vitest unit tests (src/**/*.test.js, *.test.jsx)
+yarn build      # production build into dist/
+yarn a11y       # axe and 44px tap target check on dist/, run after yarn build
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Settings
+
+- `VITE_API_URL`: where the API is. Blank means the same site, which is what
+  `yarn dev` uses through its `/api` proxy.
+- `VITE_CLARITY_PROJECT_ID`: Microsoft Clarity, in `.env.production`. Not a
+  secret; it only loads in production builds and never on `/admin`.
+
+## Pages
+
+- `/`: describe an app, build it, watch it build, change it later.
+- `/admin`: feedback and waitlist emails, behind the backend's `ADMIN_TOKEN`.
+  It is loaded only on that path (`src/Root.jsx`), and `vercel.json` sends
+  `/admin` to the app.
