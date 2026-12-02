@@ -32,8 +32,17 @@ export function isAdminPage() {
 
 export class NotAllowed extends Error {}
 
+// Browsers refuse to send a header with a character past Latin-1, such as a
+// zero-width space or a curly quote picked up when pasting from a chat app:
+// fetch throws before anything is sent, which looked like Vyskar being down.
+// No admin token has such a character, so it is a wrong token.
+const sendable = (token) => [...token].every((c) => c.codePointAt(0) <= 0xff)
+export const ODD_CHARACTER =
+  'That token has a character no token has, often from copying it out of a chat. Type or paste it again.'
+
 // Feedback and waitlist entries, newest first.
 export async function getFeedback(token) {
+  if (!sendable(token)) throw new NotAllowed(ODD_CHARACTER)
   let res
   try {
     res = await fetch(`${API_BASE}/api/admin/feedback`, {
