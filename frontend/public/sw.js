@@ -4,7 +4,9 @@
 //   so the installed app starts without waiting for the network. A new
 //   release shows from the next launch. Without a cached copy, the network.
 // - /assets/: built files have a hash in their name and never change, so
-//   they come from the cache once fetched.
+//   they come from the cache once fetched. When a new release's page is
+//   saved, built files that neither it nor the page before it names are
+//   deleted, so the cache does not grow with every release.
 // - Everything else from this site, such as icons: the cache answers at
 //   once and is refreshed in the background.
 // - The API is on another origin and is never cached: build status must
@@ -32,13 +34,43 @@ async function cachedPageFirst(event) {
   const cached = await caches.match('/')
   const fresh = fetch(event.request)
     .then(async (response) => {
-      if (response.ok) (await caches.open(CACHE)).put('/', response.clone())
+      if (response.ok) await savePage(response.clone())
       return response
     })
     .catch(() => cached || Response.error())
   if (!cached) return fresh
   event.waitUntil(fresh) // keep the worker alive until the refresh is saved
   return cached
+}
+
+// The built files a page names, such as /assets/index-<hash>.js.
+function assetsIn(html) {
+  return new Set(html.match(/\/assets\/[^"'\s?#)]+/g) || [])
+}
+
+// Saves a fresh copy of the page. After a release, built files named by
+// neither the new page nor the one it replaced are deleted: the old ones
+// would otherwise stay on the phone for good, one set per release. The page
+// it replaced keeps its files until the release after, and anything deleted
+// that is asked for again (such as a lazily loaded chunk) is fetched anew.
+async function savePage(response) {
+  const cache = await caches.open(CACHE)
+  const previous = await cache.match('/')
+  const html = await response.clone().text()
+  await cache.put('/', response)
+  if (!previous) return
+  try {
+    const before = await previous.text()
+    if (before === html) return
+    const keep = new Set([...assetsIn(before), ...assetsIn(html)])
+    const stale = (await cache.keys()).filter((request) => {
+      const path = new URL(request.url).pathname
+      return path.startsWith('/assets/') && !keep.has(path)
+    })
+    await Promise.all(stale.map((request) => cache.delete(request)))
+  } catch {
+    // Tidying up must never stand in the way of the page.
+  }
 }
 
 async function cacheFirst(request) {
@@ -49,15 +81,21 @@ async function cacheFirst(request) {
   return response
 }
 
-async function staleWhileRevalidate(request) {
+// Offline with nothing cached, this answers with a network error instead of
+// undefined, which the browser rejects with a TypeError in the console. The
+// worker is kept alive until the background refresh is saved.
+async function staleWhileRevalidate(event) {
+  const { request } = event
   const cached = await caches.match(request)
   const fresh = fetch(request)
     .then(async (response) => {
-      if (response.ok) (await caches.open(CACHE)).put(request, response.clone())
+      if (response.ok) await (await caches.open(CACHE)).put(request, response.clone())
       return response
     })
-    .catch(() => cached)
-  return cached || fresh
+    .catch(() => cached || Response.error())
+  if (!cached) return fresh
+  event.waitUntil(fresh)
+  return cached
 }
 
 self.addEventListener('fetch', (event) => {
@@ -68,7 +106,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') event.respondWith(cachedPageFirst(event))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(cacheFirst(request))
-  else event.respondWith(staleWhileRevalidate(request))
+  else event.respondWith(staleWhileRevalidate(event))
 })
 
 // A Web Push from the server: a build finished while Vyskar may be closed.
