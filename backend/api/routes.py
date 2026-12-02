@@ -92,18 +92,38 @@ NOT_CHANGEABLE = (
 )
 
 
-def check_edit_key(app: str, key: SecretStr | None, read=get_project_env) -> None:
-    """Allow a change only with the app's own edit key."""
+# Checking an edit key reads the app's key hash from Vercel, two API calls,
+# and it happens before the build rate limit, since someone else's app must
+# be refused before any other work. Without a cap, anyone could send change
+# requests as fast as the API answers and use up Vyskar's Vercel API limits,
+# which every deploy needs. A real person changes an app a few times an hour.
+CHANGE_CHECKS_PER_HOUR = 30
+TOO_MANY_CHANGES = "Too many change requests from your network. Try again in an hour."
+_change_checks = HourlyCounter()
+
+
+def check_edit_key(
+    app: str, key: SecretStr | None, read=get_project_env, network: str = ""
+) -> None:
+    """Allow a change only with the app's own edit key. `network` is the
+    caller's address, for the cap on checks that ask Vercel."""
     token = os.environ.get("VERCEL_TOKEN")
     if not token:
         raise HTTPException(status_code=503, detail=CANNOT_CHANGE)
+    # No key can never match: refused without asking Vercel or counting.
+    if key is None or not key.get_secret_value():
+        raise HTTPException(status_code=403, detail=NOT_YOURS)
+    if not _change_checks.allow(network, CHANGE_CHECKS_PER_HOUR):
+        raise HTTPException(
+            status_code=429, detail=TOO_MANY_CHANGES, headers={"Retry-After": "3600"}
+        )
     try:
         stored = read(token, app, edit_key.ENV_KEY)
     except Exception:
         raise HTTPException(status_code=503, detail=CANNOT_CHANGE) from None
     if stored is None:
         raise HTTPException(status_code=404, detail=NOT_CHANGEABLE)
-    if key is None or not edit_key.matches(key.get_secret_value(), stored):
+    if not edit_key.matches(key.get_secret_value(), stored):
         raise HTTPException(status_code=403, detail=NOT_YOURS)
 
 
@@ -238,7 +258,7 @@ def build(
 ):
     # Checked first: someone else's app is refused before any other work.
     if req.app:
-        check_edit_key(req.app, req.edit_key)
+        check_edit_key(req.app, req.edit_key, network=client_ip(request))
 
     provider = req.provider
     trial = False
