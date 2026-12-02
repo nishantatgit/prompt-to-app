@@ -157,3 +157,38 @@ def test_only_the_end_of_a_long_build_log_is_sent(state):
     feedback = model.calls[1][-1].content
     assert "THE REAL ERROR" in feedback
     assert len(feedback) < 5_000
+
+
+def test_a_malformed_call_goes_back_to_the_model(state, tmp_path):
+    # edit_file without `new`: the model is told what was wrong and fixes it,
+    # instead of the whole build failing with a validation error.
+    model = ScriptedModel(
+        [
+            tool("edit_file", path="src/App.jsx", old="App"),
+            tool("edit_file", path="src/App.jsx", old="App", new="Counter"),
+            done(),
+        ]
+    )
+
+    out = run(state, model, ScriptedBuild((True, "built")))
+
+    answer = model.calls[1][-1]
+    assert isinstance(answer, ToolMessage)
+    assert answer.content.startswith("Error: edit_file could not run: new is missing")
+    assert out["build_ok"] is True
+    assert "Counter" in (tmp_path / "src" / "App.jsx").read_text()
+
+
+def test_failed_writes_are_not_listed_as_written(state):
+    model = ScriptedModel(
+        [
+            tool("write_file", path="src/Card.jsx"),
+            tool("write_file", path="../outside.jsx", content="x"),
+            tool("edit_file", path="src/App.jsx", old="missing text", new="y"),
+            done(),
+        ]
+    )
+
+    out = run(state, model, ScriptedBuild((True, "built")))
+
+    assert out["files_written"] == []

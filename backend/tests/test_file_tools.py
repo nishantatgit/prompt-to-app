@@ -52,3 +52,26 @@ def test_tool_call_format(tools):
     message = tools["write_file"].invoke(call)
     assert message.tool_call_id == "1"
     assert "Wrote a.txt" in message.content
+
+
+def call(name, **args):
+    return {"name": name, "args": args, "id": "1", "type": "tool_call"}
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "expected"),
+    [
+        ("edit_file", {"path": "a.jsx", "old": "x"}, "new is missing"),
+        ("write_file", {"content": "hi"}, "path is missing"),
+        ("write_file", {"path": "a.jsx", "content": None}, "content must be text"),
+        ("read_file", {"path": ["a.jsx"]}, "path must be text"),
+    ],
+)
+def test_malformed_calls_come_back_as_text(tools, name, args, expected):
+    # A model can leave an argument out, or be cut off mid call. The answer
+    # goes back to it instead of raising and failing the whole build.
+    message = tools[name].invoke(call(name, **args))
+    assert message.tool_call_id == "1"
+    assert message.content.startswith(f"Error: {name} could not run:")
+    assert expected in message.content
+    assert f"It takes {', '.join(tools[name].args)}." in message.content
