@@ -345,3 +345,54 @@ def test_migrations_that_already_ran_are_not_run_again(tmp_path):
         supabase.run_migration = real
     assert applied == ["002_more.sql"]
     assert ran == ["create table b ();"]
+
+
+def _patch_replies(monkeypatch, *replies):
+    """Answers the auth config PATCH with each reply in turn; an exception in
+    the list is raised instead. Returns the list of calls made."""
+    request = httpx.Request("PATCH", "https://api.supabase.com")
+    queue = list(replies)
+    calls = []
+
+    def patch(url, **kw):
+        calls.append(url)
+        reply = queue.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        status, text = reply
+        return httpx.Response(status, text=text, request=request)
+
+    monkeypatch.setattr(supabase.httpx, "patch", patch)
+    monkeypatch.setattr(supabase.time, "sleep", lambda s: None)
+    return calls
+
+
+def test_a_bad_request_stops_at_once_instead_of_waiting_out_the_timeout(monkeypatch):
+    calls = _patch_replies(monkeypatch, (400, "mailer_autoconfirm is not a valid field"))
+    with pytest.raises(RuntimeError, match="Supabase 400: mailer_autoconfirm"):
+        supabase.allow_signups_without_confirmation("sbp_x", "https://abcdefghijkl.supabase.co")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("status", [404, 429, 500, 503])
+def test_a_starting_project_or_rate_limit_is_retried(monkeypatch, status):
+    calls = _patch_replies(monkeypatch, (status, "not yet"), (200, "{}"))
+    supabase.allow_signups_without_confirmation("sbp_x", "https://abcdefghijkl.supabase.co")
+    assert len(calls) == 2
+
+
+def test_a_dropped_connection_is_retried(monkeypatch):
+    calls = _patch_replies(monkeypatch, httpx.ConnectError("reset"), (200, "{}"))
+    supabase.allow_signups_without_confirmation("sbp_x", "https://abcdefghijkl.supabase.co")
+    assert len(calls) == 2
+
+
+def test_retries_stop_with_the_last_answer_after_the_timeout(monkeypatch):
+    calls = _patch_replies(monkeypatch, (503, "starting"), (503, "still starting"))
+    clock = iter([0, 0, 200])
+    monkeypatch.setattr(supabase.time, "monotonic", lambda: next(clock))
+    with pytest.raises(RuntimeError, match="Supabase 503: still starting"):
+        supabase.allow_signups_without_confirmation(
+            "sbp_x", "https://abcdefghijkl.supabase.co", timeout=120
+        )
+    assert len(calls) == 2
