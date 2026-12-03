@@ -1,0 +1,6 @@
+# vyskar.com: every page may be crawled. The sitemap lists the English and
+# Hindi pages and says they are the same page in two languages.
+User-agent: *
+Allow: /
+
+Sitemap: https://vyskar.com/sitemap.xml

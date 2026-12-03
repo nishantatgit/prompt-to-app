@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- vyskar.com's two pages. Each names the other as its translation, so a
+     search engine shows Hindi speakers /hi/ and everyone else /. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://vyskar.com/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vyskar.com/" />
+    <xhtml:link rel="alternate" hreflang="hi" href="https://vyskar.com/hi/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vyskar.com/" />
+  </url>
+  <url>
+    <loc>https://vyskar.com/hi/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vyskar.com/" />
+    <xhtml:link rel="alternate" hreflang="hi" href="https://vyskar.com/hi/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vyskar.com/" />
+  </url>
+</urlset>
