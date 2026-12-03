@@ -236,6 +236,9 @@ export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, on
           {job.credit_refunded && (
             <p className="text-sm text-muted">It had not started yet, so your bought build was given back.</p>
           )}
+          {job.trial_refunded && (
+            <p className="text-sm text-muted">It had not started yet, so your free build was given back.</p>
+          )}
         </div>
       )}
 

@@ -113,3 +113,20 @@ def test_requests_at_once_never_overspend(tmp_path):
         thread.join()
     assert results.count(True) == 3
     assert book.builds_left(many, "v1", "1.1.1.1") == 0
+
+
+def test_a_refund_gives_the_build_back_on_the_day_it_was_claimed(tmp_path):
+    book = ledger(tmp_path)
+    for i in range(5):
+        assert book.claim_build(ON, f"v{i}", "1.1.1.1" if i < 2 else f"10.0.0.{i}", now=i)
+    # Given back: it frees a place in the day it was counted.
+    book.refund_build("v0", "1.1.1.1", claimed_at=0)
+    assert book.builds_left(ON, "v9", "10.0.0.9", now=10) == 1
+    assert book.builds_left(ON, "v0", "1.1.1.1", now=10) == 1  # only the day cap holds it
+    assert TrialLedger(tmp_path / "trial.json").builds_left(ON, "v9", "10.0.0.9", now=10) == 1
+
+
+def test_a_refund_never_goes_below_zero(tmp_path):
+    book = ledger(tmp_path)
+    book.refund_build("v1", "1.1.1.1", claimed_at=0)
+    assert book.builds_left(ON, "v1", "1.1.1.1", now=1) == 2

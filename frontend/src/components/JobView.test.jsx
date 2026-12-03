@@ -68,6 +68,13 @@ describe('JobView cancelled', () => {
     expect(await screen.findByText(/your bought build was given back/)).toBeTruthy()
   })
 
+  it('says when a free build was given back', async () => {
+    getJob.mockResolvedValue({ ...RUNNING, status: 'cancelled', trial: true, trial_refunded: true })
+    render(<JobView jobId="abc" />)
+    expect(await screen.findByText(/your free build was given back/)).toBeTruthy()
+    expect(screen.queryByText(/bought build/)).toBeNull()
+  })
+
   it('says nothing about a refund otherwise', async () => {
     getJob.mockResolvedValue({ ...RUNNING, status: 'cancelled', credit_refunded: false })
     render(<JobView jobId="abc" />)

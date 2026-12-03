@@ -172,6 +172,8 @@ export default function App() {
     notifyBuildDone(job)
     // A bought build cancelled before it started was given back.
     if (job?.credit_refunded) loadCredits().then(setCredits).catch(() => {})
+    // So was a free one.
+    if (job?.trial_refunded) getTrial().then(setTrial).catch(() => {})
     const info = job && jobInfo.current[job.job_id]
     if (job?.status === 'succeeded' && job.app_name && info) {
       setApps(

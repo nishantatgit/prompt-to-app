@@ -114,6 +114,21 @@ class TrialLedger:
             self._count(visitor, ip, now)
             return True
 
+    def refund_build(self, visitor: str, ip: str, claimed_at: float) -> None:
+        """Give back a build claimed at `claimed_at`, such as one cancelled
+        before it started: the person, the network and that day's count each
+        get it back. Counts never go below zero."""
+        with self._lock:
+            for table, key in (
+                ("visitors", visitor),
+                ("ips", ip),
+                ("days", _today(claimed_at)),
+            ):
+                used = self._data[table].get(key, 0)
+                if used > 0:
+                    self._data[table][key] = used - 1
+            self._save()
+
     def bonus_used(self, visitor: str) -> bool:
         with self._lock:
             return visitor in self._data["bonus"]

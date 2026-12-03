@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -25,6 +26,7 @@ from api.jobs import (
     get_job,
     has_capacity,
     mark_credit_refunded,
+    mark_trial_refunded,
     public_view,
     screenshot_file,
     submit,
@@ -323,10 +325,23 @@ def build(
         raise HTTPException(status_code=400, detail=CREDITS_USED_UP)
     # Checked again and counted in one step: the check above came before the
     # key check, so two requests at once could both have passed it.
-    if trial and not ledger.claim_build(config, visitor_id(request), client_ip(request)):
-        raise HTTPException(status_code=400, detail=TRIAL_USED_UP)
+    trial_claim = None
+    if trial:
+        trial_claim = {"visitor": visitor_id(request), "ip": client_ip(request), "at": time.time()}
+        if not ledger.claim_build(
+            config, trial_claim["visitor"], trial_claim["ip"], trial_claim["at"]
+        ):
+            raise HTTPException(status_code=400, detail=TRIAL_USED_UP)
     prompt = clarifier.with_answers(req.prompt, [a.model_dump() for a in req.answers])
-    create_job(job_id, prompt, settings.builder_mode, trial=trial, meter=meter, paid=paid)
+    create_job(
+        job_id,
+        prompt,
+        settings.builder_mode,
+        trial=trial,
+        meter=meter,
+        paid=paid,
+        trial_claim=trial_claim,
+    )
     if req.app:
         extra, new_key = {"app_name": req.app}, None
     else:
@@ -408,6 +423,16 @@ def cancel_build(job_id: str):
         if store.refund(job_id):
             mark_credit_refunded(job_id)
             log_event("credit_refunded", job_id, reason="cancelled_in_queue")
+        job = get_job(job_id)
+    # The same for a free build: it never reached a model, so it is not
+    # counted against the person, their network or the day. Runs once, since
+    # a second cancel is refused above. Claiming it opened the ledger in this
+    # process, like the credit store above.
+    claim = job.get("trial_claim")
+    if job.get("trial") and job.get("cancelled_in_queue") and claim and _ledger is not None:
+        _ledger.refund_build(claim["visitor"], claim["ip"], claim["at"])
+        mark_trial_refunded(job_id)
+        log_event("trial_refunded", job_id, reason="cancelled_in_queue")
         job = get_job(job_id)
     return public_view(job)
 
