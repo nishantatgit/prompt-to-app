@@ -1,3 +1,7 @@
+import threading
+
+import pytest
+
 from agents.keys import KeyRejected
 from api.server_key import CHECK_SECONDS, ServerKeyStatus
 
@@ -47,3 +51,72 @@ def test_a_recorded_build_result_counts_as_a_check():
     status.record("no_credit")
     assert status.paused_reason("anthropic", "k") == "no_credit"
     assert calls == []
+
+
+def _slow_check(started, release, calls, reason=None):
+    def check(provider, key):
+        calls.append(key)
+        started.set()
+        assert release.wait(5)
+        if reason:
+            raise KeyRejected("x", reason=reason)
+
+    return check
+
+
+def test_a_stale_answer_is_checked_once_while_others_get_the_last_answer():
+    clock, calls = Clock(), []
+    started, release = threading.Event(), threading.Event()
+    status = ServerKeyStatus(check=_slow_check(started, release, calls), clock=clock)
+    status.record("no_credit")
+    clock.now += CHECK_SECONDS + 1  # stale
+
+    first = {}
+    checker = threading.Thread(
+        target=lambda: first.update(r=status.paused_reason("anthropic", "k"))
+    )
+    checker.start()
+    assert started.wait(5)
+    # Everyone else opening Vyskar meanwhile: no second check, no waiting.
+    assert [status.paused_reason("anthropic", "k") for _ in range(5)] == ["no_credit"] * 5
+    release.set()
+    checker.join(5)
+    assert first["r"] is None  # credit was added
+    assert calls == ["k"]
+    assert status.paused_reason("anthropic", "k") is None
+    assert calls == ["k"]
+
+
+def test_callers_with_no_answer_yet_wait_for_the_running_check():
+    calls = []
+    started, release = threading.Event(), threading.Event()
+    status = ServerKeyStatus(check=_slow_check(started, release, calls, reason="rejected"))
+
+    results = []
+    threads = [
+        threading.Thread(target=lambda: results.append(status.paused_reason("anthropic", "k")))
+        for _ in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    assert started.wait(5)
+    release.set()
+    for thread in threads:
+        thread.join(5)
+    assert results == ["rejected"] * 4
+    assert calls == ["k"]
+
+
+def test_a_check_that_fails_unexpectedly_lets_the_next_caller_check():
+    calls = []
+
+    def check(provider, key):
+        calls.append(key)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+
+    status = ServerKeyStatus(check=check)
+    with pytest.raises(RuntimeError):
+        status.paused_reason("anthropic", "k")
+    assert status.paused_reason("anthropic", "k") is None
+    assert calls == ["k", "k"]
