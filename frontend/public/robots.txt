@@ -1,0 +1,4 @@
+# app.vyskar.com: the app itself may be crawled, the admin page may not.
+# vyskar.com is the page meant for search results.
+User-agent: *
+Disallow: /admin
