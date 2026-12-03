@@ -296,3 +296,49 @@ def test_no_bonus_offer_without_a_visitor_id(client, monkeypatch):
     )
     assert reply.status_code == 200
     assert reply.json()["bonus_builds"] == 0
+
+
+def builds_left(client, visitor="visitor-1"):
+    return client.get("/api/trial", headers={"X-Vyskar-Visitor": visitor}).json()["builds_left"]
+
+
+def test_a_free_build_cancelled_in_the_queue_is_given_back(client):
+    job_id = build(client).json()["job_id"]
+    assert builds_left(client) == 1
+    # submit is stubbed, so the job is still waiting for a builder.
+    view = client.post(f"/api/jobs/{job_id}/cancel").json()
+    assert view["status"] == "cancelled"
+    assert view["trial_refunded"] is True
+    assert view["credit_refunded"] is False  # that one is for bought builds
+    assert "trial_claim" not in view  # who claimed it stays on the server
+    assert builds_left(client) == 2
+    # A second cancel is refused, so nothing more is given back.
+    assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 409
+    assert builds_left(client) == 2
+
+
+def test_a_free_build_cancelled_after_it_started_stays_spent(client):
+    job_id = build(client).json()["job_id"]
+    jobs._update(job_id, status="running")  # the model may already have been called
+    view = client.post(f"/api/jobs/{job_id}/cancel").json()
+    assert view["status"] == "cancelled"
+    assert view["trial_refunded"] is False
+    assert builds_left(client) == 1
+
+
+def test_a_given_back_free_build_frees_the_network_and_the_day_too(client, monkeypatch):
+    monkeypatch.setenv("FREE_TRIAL_BUILDS", "1")
+    monkeypatch.setenv("FREE_TRIAL_DAILY_CAP", "1")
+    job_id = build(client).json()["job_id"]
+    # The day's cap is reached, so a second person can't build.
+    assert builds_left(client, "visitor-2") == 0
+    client.post(f"/api/jobs/{job_id}/cancel")
+    assert builds_left(client, "visitor-2") == 1
+    assert build(client, visitor="visitor-2").status_code == 202
+
+
+def test_an_own_key_build_cancelled_in_the_queue_gives_no_free_build(client):
+    job_id = build(client, api_key="sk-own").json()["job_id"]
+    view = client.post(f"/api/jobs/{job_id}/cancel").json()
+    assert view["trial_refunded"] is False
+    assert builds_left(client) == 2

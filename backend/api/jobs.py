@@ -85,7 +85,10 @@ def create_job(
     trial: bool = False,
     meter=None,
     paid: bool = False,
+    trial_claim: dict | None = None,
 ) -> None:
+    """trial_claim: for a free build, who claimed it and when (visitor, ip,
+    at), so a build cancelled before it starts can be given back."""
     with _lock:
         _forget_old_jobs(time.time())
         _jobs[job_id] = {
@@ -100,6 +103,9 @@ def create_job(
             # is cancelled before it starts.
             "paid": paid,
             "credit_refunded": False,
+            # Kept on the server only, never in the public view.
+            "trial_claim": trial_claim,
+            "trial_refunded": False,
             "meter": meter,  # a UsageMeter: the build's tokens and cost
             "activity": [],
             # Per stage: when its first step started, how many of its steps
@@ -154,6 +160,11 @@ def cancel_job(job_id: str) -> bool:
 def mark_credit_refunded(job_id: str) -> None:
     with _lock:
         _jobs[job_id]["credit_refunded"] = True
+
+
+def mark_trial_refunded(job_id: str) -> None:
+    with _lock:
+        _jobs[job_id]["trial_refunded"] = True
 
 
 def is_cancelled(job_id: str) -> bool:
@@ -367,6 +378,8 @@ def public_view(job: dict) -> dict:
         "trial": job.get("trial", False),
         # A bought build cancelled before it started was given back.
         "credit_refunded": job.get("credit_refunded", False),
+        # A free build cancelled before it started was given back too.
+        "trial_refunded": job.get("trial_refunded", False),
         "activity": job.get("activity", []),
         "deploy_url": state.get("deploy_url", ""),
         "app_name": state.get("deployed_name") or state.get("app_name", ""),
