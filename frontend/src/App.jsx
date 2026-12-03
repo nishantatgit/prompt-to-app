@@ -362,6 +362,8 @@ export default function App() {
             onChange={startChange}
             feedbackBonus={!apiKey && trial.bonus_available ? (trial.bonus_builds ?? 2) : 0}
             onBonus={refreshTrial}
+            ownKeys={ownKeys}
+            canBuy={Boolean(credits.enabled)}
           />
         )}
 

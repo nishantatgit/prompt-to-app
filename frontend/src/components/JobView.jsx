@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { cancelJob, getJob, screenshotUrl } from '../lib/api.js'
 import FeedbackForm from './FeedbackForm.jsx'
 import BuildAnimation from './BuildAnimation.jsx'
+import { trialDataNote } from '../lib/trialApp.js'
 
 const STAGES = [
   'checking request',
@@ -101,7 +102,8 @@ function LoopActivity({ job }) {
   )
 }
 
-export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, onBonus }) {
+// ownKeys and canBuy: which ways to keep a free app's data this visitor has.
+export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, onBonus, ownKeys = true, canBuy = false }) {
   const [job, setJob] = useState(null)
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
@@ -246,9 +248,7 @@ export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, on
             {job.deploy_url}
           </a>
           {job.trial && job.database_name && (
-            <p className="text-sm text-muted">
-              Free trial app: its saved data is deleted after 24 hours. Build it with your own AI key to keep it.
-            </p>
+            <p className="text-sm text-muted">{trialDataNote({ ownKeys, canBuy })}</p>
           )}
           {job.confidence != null && (
             <p className={`font-mono text-sm ${job.confidence >= 95 ? 'text-green-400' : 'text-amber-400'}`}>
