@@ -18,6 +18,11 @@ folders were cleaned.
 bad_setting is logged once when a whole-number setting such as
 FREE_TRIAL_BUILDS is blank or mistyped; "name" says which, "using" is the
 default used instead, and the value itself is never logged (see api/env.py).
+
+structured_output_fallback is logged the first time Anthropic refuses an
+agent's answer schema as too large a grammar, after which that schema is
+asked for in the prompt instead (see agents/llm.py); "schema" names the
+answer type and "model" the model. Its job_id is empty.
 """
 
 import json

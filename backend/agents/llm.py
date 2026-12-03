@@ -7,6 +7,8 @@ from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
 
+from api.events import log_event
+
 
 def create_llm(provider: str, model: str, api_key: str, callbacks=None) -> BaseChatModel:
     """callbacks: such as a UsageMeter, called after every reply."""
@@ -91,8 +93,9 @@ def structured(llm: BaseChatModel, schema):
                 if not grammar_too_large(error):
                     raise
                 _NO_GRAMMAR.add(key)
-                record = {"schema": name, "model": key[1]}
-                print(f"structured_output_fallback {json.dumps(record)}", flush=True)
+                # A JSON line like the build events, so it can be found in
+                # Fly logs the same way. No job_id here: the model is shared.
+                log_event("structured_output_fallback", "", schema=name, model=key[1])
         return _answer_as_json(llm, schema, input, config)
 
     return RunnableLambda(run)

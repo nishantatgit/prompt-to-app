@@ -114,3 +114,18 @@ def test_native_structured_output_is_used_when_it_works():
     out = (PROMPT | structured(model, Plan)).invoke({"prompt": "A tip calculator"})
     assert out["parsed"].name == "native"
     assert model.sent == []
+
+
+def test_the_fallback_is_logged_once_as_a_json_event(capsys):
+    model = FakeModel(replies=['{"name": "a", "steps": ["x"]}', '{"name": "b", "steps": ["y"]}'])
+    chain = PROMPT | structured(model, Plan)
+    chain.invoke({"prompt": "one"})
+    chain.invoke({"prompt": "two"})
+
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["event"] == "structured_output_fallback"
+    assert record["job_id"] == ""
+    assert record["schema"] == "Plan"
+    assert record["model"] == "claude-fake"
