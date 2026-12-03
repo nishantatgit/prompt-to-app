@@ -89,15 +89,41 @@ def create_deployment(token: str, name: str, files: list[dict]) -> dict:
     return response.json()
 
 
+# Answers that mean "ask again in a moment", not "this deployment failed".
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+# While waiting for a deployment, a dropped connection or one of the answers
+# above is asked again on the next poll. Only this many in a row end the wait.
+MAX_POLL_FAILURES = 5
+
+
 def wait_until_ready(token: str, deployment_id: str, timeout: int = 300, interval: int = 5) -> dict:
-    """Poll until the deployment is READY, ERROR or CANCELED."""
+    """Poll until the deployment is READY, ERROR or CANCELED.
+
+    The wait comes after the build and its tests, so one failed poll must not
+    fail the whole build: a moment's network trouble or a 5xx from Vercel is
+    asked again. A 4xx, such as a bad token, still ends the wait at once."""
     deadline = time.monotonic() + timeout
+    failures = 0
     while time.monotonic() < deadline:
-        response = httpx.get(
-            f"{API}/v13/deployments/{deployment_id}",
-            headers=_headers(token),
-            timeout=30,
-        )
+        try:
+            response = httpx.get(
+                f"{API}/v13/deployments/{deployment_id}",
+                headers=_headers(token),
+                timeout=30,
+            )
+        except httpx.TransportError as error:
+            problem = f"Vercel could not be reached: {error}"
+        else:
+            problem = None
+            if response.status_code in RETRY_STATUSES:
+                problem = f"Vercel {response.status_code}: {response.text}"
+        if problem:
+            failures += 1
+            if failures >= MAX_POLL_FAILURES:
+                raise RuntimeError(problem)
+            time.sleep(interval)
+            continue
+        failures = 0
         _check(response)
         deployment = response.json()
         if deployment["readyState"] in DONE_STATES:
