@@ -208,6 +208,13 @@ def apply_migrations(
 
 # Supabase's own API, for settings Vercel does not expose.
 MANAGEMENT_API = "https://api.supabase.com"
+# Answers a brand new project gives while it is still starting up, timeouts
+# and rate limits: worth asking again, as is any 5xx. Every other 4xx is final.
+RETRY_STATUSES = {404, 408, 425, 429}
+
+
+def _worth_retrying(status: int) -> bool:
+    return status in RETRY_STATUSES or status >= 500
 
 
 def project_ref(supabase_url: str) -> str:
@@ -223,24 +230,33 @@ def allow_signups_without_confirmation(
     By default Supabase makes users confirm their email first, and its
     built-in email only reaches the project's own team, so nobody else who
     signs up to a generated app could ever log in. A brand new project can
-    answer 404 or 5xx for a short while, so those are retried.
+    answer 404 or 5xx for a short while, or drop the connection, so those are
+    retried, as is a 429. Any other answer, such as a 400 for a setting
+    Supabase does not take, would be the same the next time, so it stops the
+    step at once instead of holding the build for the whole timeout.
     """
     url = f"{MANAGEMENT_API}/v1/projects/{project_ref(supabase_url)}/config/auth"
     deadline = time.monotonic() + timeout
     while True:
-        response = httpx.patch(
-            url,
-            headers={"Authorization": f"Bearer {access_token}"},
-            json={"mailer_autoconfirm": True},
-            timeout=30,
-        )
+        try:
+            response = httpx.patch(
+                url,
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"mailer_autoconfirm": True},
+                timeout=30,
+            )
+        except httpx.TransportError as error:
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"Supabase could not be reached: {error}") from error
+            time.sleep(5)
+            continue
         if response.is_success:
             return
         if response.status_code in (401, 403):
             raise RuntimeError(
                 f"Supabase refused the access token ({response.status_code}): {response.text[:300]}"
             )
-        if time.monotonic() > deadline:
+        if not _worth_retrying(response.status_code) or time.monotonic() > deadline:
             raise RuntimeError(f"Supabase {response.status_code}: {response.text[:300]}")
         time.sleep(5)
 
