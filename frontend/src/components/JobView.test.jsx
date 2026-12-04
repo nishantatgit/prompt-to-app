@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../lib/api.js', () => ({
@@ -7,7 +7,7 @@ vi.mock('../lib/api.js', () => ({
   screenshotUrl: () => '',
 }))
 
-import { getJob } from '../lib/api.js'
+import { cancelJob, getJob } from '../lib/api.js'
 import JobView from './JobView.jsx'
 
 // JobView polls every 2 seconds.
@@ -32,6 +32,7 @@ async function nextPoll() {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.resetAllMocks()
 })
 
 describe('JobView polling', () => {
@@ -73,5 +74,53 @@ describe('JobView cancelled', () => {
     render(<JobView jobId="abc" />)
     await screen.findAllByText('Build cancelled.')
     expect(screen.queryByText(/given back/)).toBeNull()
+  })
+})
+
+describe('JobView cancel', () => {
+  const CANCELLED = { ...RUNNING, status: 'cancelled', credit_refunded: true }
+
+  it('stops polling once cancelled, so it ends once and stays cancelled', async () => {
+    vi.useFakeTimers()
+    getJob.mockResolvedValue(RUNNING)
+    cancelJob.mockResolvedValue(CANCELLED)
+    const onDone = vi.fn()
+    render(<JobView jobId="abc" onDone={onDone} />)
+    await act(async () => {})
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel build' }))
+    })
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(onDone).toHaveBeenCalledWith(CANCELLED)
+    const polls = getJob.mock.calls.length
+
+    await nextPoll()
+    await nextPoll()
+    expect(getJob.mock.calls.length).toBe(polls)
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByText('Build cancelled.').length).toBeGreaterThan(0)
+  })
+
+  it('keeps the cancelled build when a poll sent before Cancel answers after it', async () => {
+    vi.useFakeTimers()
+    let answerPoll
+    getJob.mockResolvedValueOnce(RUNNING).mockImplementationOnce(
+      () => new Promise((resolve) => (answerPoll = resolve)),
+    )
+    cancelJob.mockResolvedValue(CANCELLED)
+    const onDone = vi.fn()
+    render(<JobView jobId="abc" onDone={onDone} />)
+    await act(async () => {})
+    await nextPoll() // the second poll is now waiting for its answer
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel build' }))
+    })
+    await act(async () => answerPoll(RUNNING))
+
+    expect(screen.getAllByText('Build cancelled.').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: /Cancel/ })).toBeNull()
+    expect(onDone).toHaveBeenCalledTimes(1)
   })
 })

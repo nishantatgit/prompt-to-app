@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cancelJob, getJob, screenshotUrl } from '../lib/api.js'
 import FeedbackForm from './FeedbackForm.jsx'
 import BuildAnimation from './BuildAnimation.jsx'
@@ -109,11 +109,19 @@ export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, on
   // Building and test planning run in parallel, so the stage can move back
   // and forth. Progress shows the furthest stage reached.
   const [reached, setReached] = useState(-1)
+  // Set once the build has ended, by a poll or by Cancel. Polling then stops,
+  // so onDone runs once and a poll that was already on its way can't put the
+  // running steps back over the cancelled build.
+  const ended = useRef(false)
+  const pollTimer = useRef(null)
 
   async function handleCancel() {
     setCancelling(true)
     try {
       const next = await cancelJob(jobId)
+      if (ended.current) return
+      ended.current = true
+      clearTimeout(pollTimer.current)
       setJob(next)
       onDone?.(next)
     } catch (err) {
@@ -125,22 +133,22 @@ export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, on
 
   useEffect(() => {
     let stopped = false
-    let timer
 
     async function poll() {
       try {
         const next = await getJob(jobId)
-        if (stopped) return
+        if (stopped || ended.current) return
         setJob(next)
         setReached((r) => Math.max(r, STAGES.indexOf(next.stage)))
         setError('')
         setOffline(false)
         if (FINISHED.has(next.status)) {
+          ended.current = true
           onDone?.(next)
           return
         }
       } catch (err) {
-        if (stopped) return
+        if (stopped || ended.current) return
         if (err.message === 'job not found') {
           setError('This build was lost because the server restarted. Please start it again.')
           onDone?.(null)
@@ -154,13 +162,13 @@ export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, on
           setError(err.message)
         }
       }
-      if (!stopped) timer = setTimeout(poll, POLL_MS)
+      if (!stopped && !ended.current) pollTimer.current = setTimeout(poll, POLL_MS)
     }
 
     poll()
     return () => {
       stopped = true
-      clearTimeout(timer)
+      clearTimeout(pollTimer.current)
     }
   }, [jobId, onDone])
 
