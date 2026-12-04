@@ -32,7 +32,13 @@ from config import Settings, get_settings
 router = APIRouter(prefix="/api")
 
 MIN_MESSAGE_FOR_BONUS = 20
+# Feedback and waitlist entries a day: per person, and per network. Phone
+# carriers, offices and colleges put many people behind one address, so the
+# network's limit is far higher than one person's: otherwise the first few
+# people on a busy carrier would use up everyone's feedback, and with it the
+# bonus builds feedback earns.
 PER_DAY = 20
+NETWORK_PER_DAY = 200
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 SCHEMA = """
@@ -63,20 +69,29 @@ class FeedbackStore:
                 (time.time(), kind, *values),
             )
 
-    def count_today(self, visitor: str, ip: str) -> int:
-        """Entries in the last day from this visitor or this IP. Without a
-        visitor id (storage blocked) only the IP counts: matching the empty
-        id would put everyone without one under a single shared limit."""
+    def counts_today(self, visitor: str, ip: str) -> tuple[int, int]:
+        """Entries in the last day from this person, and from this network.
+
+        A person is the visitor id. Without one (storage blocked), it is
+        everyone without an id on this network: matching the empty id alone
+        would put everyone without one under a single shared limit."""
         since = time.time() - 86400
         with self._lock:
-            if not visitor:
-                return self._db.execute(
-                    "select count(*) from feedback where created > ? and ip = ?", (since, ip)
+            if visitor:
+                person = self._db.execute(
+                    "select count(*) from feedback where created > ? and visitor = ?",
+                    (since, visitor),
                 ).fetchone()[0]
-            return self._db.execute(
-                "select count(*) from feedback where created > ? and (visitor = ? or ip = ?)",
-                (since, visitor, ip),
+            else:
+                person = self._db.execute(
+                    "select count(*) from feedback where created > ? and ip = ? "
+                    "and coalesce(visitor, '') = ''",
+                    (since, ip),
+                ).fetchone()[0]
+            network = self._db.execute(
+                "select count(*) from feedback where created > ? and ip = ?", (since, ip)
             ).fetchone()[0]
+        return person, network
 
     def all(self, limit: int = 500) -> list[dict]:
         with self._lock:
@@ -128,7 +143,8 @@ def _build_snapshot(job_id: str | None) -> str | None:
 
 
 def _check_limit(store: FeedbackStore, visitor: str, ip: str) -> None:
-    if store.count_today(visitor, ip) >= PER_DAY:
+    person, network = store.counts_today(visitor, ip)
+    if person >= PER_DAY or network >= NETWORK_PER_DAY:
         raise HTTPException(status_code=429, detail="Thanks! That's plenty of feedback for today.")
 
 

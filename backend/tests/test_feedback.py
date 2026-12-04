@@ -139,6 +139,38 @@ def test_people_without_a_visitor_id_are_limited_by_their_own_network(client, mo
     assert client.post("/api/feedback", json={"rating": "up"}, headers=fresh).status_code == 429
 
 
+def send(client, visitor, ip, path="/api/feedback", body=None):
+    headers = {"X-Vyskar-Visitor": visitor, "Fly-Client-IP": ip}
+    return client.post(path, json=body or {"rating": "up"}, headers=headers)
+
+
+def test_people_sharing_a_network_each_get_their_own_limit(client, monkeypatch):
+    # A phone carrier or college: many people behind one address.
+    monkeypatch.setattr(feedback, "PER_DAY", 2)
+    carrier = "198.51.100.7"
+    for person in ("asha", "asha", "ravi", "ravi"):
+        assert send(client, person, carrier).status_code == 200
+    # A third person on the same network can still write, and earns the bonus.
+    reply = send(client, "meera", carrier, body={"message": "The tip calculator was spot on!"})
+    assert reply.status_code == 200
+    assert reply.json()["bonus_builds"] == 2
+    # So can someone there without a visitor id.
+    assert send(client, "", carrier).status_code == 200
+    # Each person's own limit still holds.
+    assert send(client, "asha", carrier).status_code == 429
+
+
+def test_one_network_is_still_limited_with_new_visitor_ids(client, monkeypatch):
+    monkeypatch.setattr(feedback, "PER_DAY", 2)
+    monkeypatch.setattr(feedback, "NETWORK_PER_DAY", 3)
+    waitlist = {"email": "a@example.com"}
+    for n in range(3):
+        assert send(client, f"new-{n}", "192.0.2.9", "/api/waitlist", waitlist).status_code == 200
+    assert send(client, "new-4", "192.0.2.9").status_code == 429
+    # Other networks are not affected.
+    assert send(client, "new-5", "192.0.2.10").status_code == 200
+
+
 def test_the_waitlist_keeps_emails(client):
     assert client.post("/api/waitlist", json={"email": "asha@example.com"}).status_code == 200
     assert client.post("/api/waitlist", json={"email": "not an email"}).status_code == 400
