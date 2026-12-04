@@ -57,6 +57,9 @@ export default function App() {
   // Questions asked before building: null when none are showing.
   const [questions, setQuestions] = useState(null)
   const [asking, setAsking] = useState(false)
+  // Counts edits to the request, so questions asked about an older wording
+  // are dropped instead of shown or answered.
+  const askSeq = useRef(0)
   const voice = isPhone && inputMode === 'voice'
 
   const providerLabel = PROVIDERS.find((p) => p.id === settings.provider)?.label
@@ -108,8 +111,12 @@ export default function App() {
     notifyAsked.current = askToNotify()
     // A new app may get a question or two first; changes go straight on.
     if (!changing) {
+      const seq = ++askSeq.current
       setAsking(true)
       const asked = await getQuestions({ prompt: prompt.trim(), provider: settings.provider, apiKey })
+      // The request changed while Vyskar read it: these questions are about
+      // the old one, and Build is free to tap again for the new one.
+      if (seq !== askSeq.current) return
       setAsking(false)
       if (asked.length) {
         setQuestions(asked)
@@ -148,6 +155,20 @@ export default function App() {
         loadCredits().then(setCredits).catch(() => {})
       }
     }
+  }
+
+  // Questions are about the request as it was when Build was tapped. Editing
+  // it puts them away, so Build asks again about the new wording instead of
+  // staying greyed out, or sending the new request with old answers.
+  function dropQuestions() {
+    askSeq.current += 1
+    setQuestions(null)
+    setAsking(false)
+  }
+
+  function editPrompt(value) {
+    setPrompt(value)
+    if (questions || asking) dropQuestions()
   }
 
   function switchToTyping({ dictate = false }) {
@@ -190,6 +211,7 @@ export default function App() {
     const app = loadApps().find((a) => a.name === name)
     if (!app?.editKey) return
     setChanging(app)
+    dropQuestions()
     setPrompt('')
     setJobId(null)
     setError('')
@@ -270,7 +292,7 @@ export default function App() {
             buildLabel={changing ? 'Change my app' : undefined}
             examples={changing ? CHANGE_EXAMPLES : undefined}
             prompt={prompt}
-            onPromptChange={setPrompt}
+            onPromptChange={editPrompt}
             onBuild={handleBuild}
             canBuild={canBuild}
             running={running}
@@ -310,7 +332,7 @@ export default function App() {
               }
               value={prompt}
               maxLength={MAX_PROMPT_CHARS}
-              onChange={(e) => setPrompt(e.target.value)}
+              onChange={(e) => editPrompt(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleBuild()
               }}
