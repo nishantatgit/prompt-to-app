@@ -6,6 +6,8 @@ the agents always get an English request. A request may hold at most 30
 seconds of audio.
 """
 
+import os
+
 import httpx
 
 API = "https://api.sarvam.ai/speech-to-text"
@@ -13,6 +15,14 @@ MODEL = "saaras:v4"
 MAX_SECONDS = 30
 # Product words Sarvam should spell as written.
 KEYTERMS = '["Vyskar", "app", "dashboard", "login", "to-do"]'
+
+
+def server_key() -> str | None:
+    """Vyskar's Sarvam key, without spaces or line breaks around it, or None
+    when it is not set. A secret set from a file or with echo often ends in a
+    newline, and httpx refuses a header with one, so every recording would
+    fail as "Voice isn't working right now" while voice still shows as on."""
+    return (os.environ.get("SARVAM_API_KEY") or "").strip() or None
 
 
 class SpeechError(Exception):

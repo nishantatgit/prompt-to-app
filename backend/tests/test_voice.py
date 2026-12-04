@@ -88,3 +88,29 @@ def test_networks_with_no_recent_recording_are_forgotten(client):
     voice._check_limit("5.5.5.5", now=0.0)
     voice._check_limit("6.6.6.6", now=3601.0)
     assert voice._hits.keys() == {"6.6.6.6"}
+
+
+def test_a_key_with_a_trailing_newline_is_sent_without_it(client, monkeypatch):
+    # A secret set with echo or from a file often ends in a newline; httpx
+    # refuses a header with one, so every recording would fail.
+    monkeypatch.setenv("SARVAM_API_KEY", "  sk_sarvam\n")
+    sent = {}
+
+    def fake_post(url, **kwargs):
+        sent.update(kwargs)
+        return httpx.Response(
+            200, json={"transcript": "A notes app"}, request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setattr(sarvam.httpx, "post", fake_post)
+    assert client.get("/api/voice").json() == {"enabled": True}
+    response = post(client)
+    assert response.status_code == 200
+    assert sent["headers"] == {"api-subscription-key": "sk_sarvam"}
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n"])
+def test_a_blank_key_means_voice_is_off(client, monkeypatch, blank):
+    monkeypatch.setenv("SARVAM_API_KEY", blank)
+    assert client.get("/api/voice").json() == {"enabled": False}
+    assert post(client).status_code == 503
