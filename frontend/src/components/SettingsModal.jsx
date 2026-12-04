@@ -3,6 +3,10 @@ import { useEffect, useRef } from 'react'
 // A native <dialog>: the browser handles focus, Escape to close and the backdrop.
 export default function Modal({ open, onClose, labelledBy, children }) {
   const ref = useRef(null)
+  // Where the press started. A click only closes when it both started and
+  // ended on the backdrop: selecting the AI key by dragging past the card's
+  // edge also ends in a click on the dialog, and must not throw the key away.
+  const pressedBackdrop = useRef(false)
 
   useEffect(() => {
     const dialog = ref.current
@@ -16,8 +20,11 @@ export default function Modal({ open, onClose, labelledBy, children }) {
       ref={ref}
       aria-labelledby={labelledBy}
       onClose={onClose}
+      onPointerDown={(e) => {
+        pressedBackdrop.current = e.target === ref.current
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose()
+        if (e.target === ref.current && pressedBackdrop.current) onClose()
       }}
       className="m-auto w-[min(520px,calc(100%-32px))] bg-transparent p-0 text-fg backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
