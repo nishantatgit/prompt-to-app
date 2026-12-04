@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import JobView from './components/JobView.jsx'
 import SettingsPanel from './components/SettingsPanel.jsx'
-import { getCredits, getQuestions, getTrial, getVoice, startBuild } from './lib/api.js'
+import { getCredits, getJob, getQuestions, getTrial, getVoice, startBuild } from './lib/api.js'
 import { askToNotify, notifyBuildDone } from './lib/notify.js'
 import { watchBuild } from './lib/push.js'
 import { PROVIDERS, loadSettings } from './lib/settings.js'
@@ -14,6 +14,7 @@ import { inAndroidApp } from './lib/platform.js'
 import BuildsPanel from './components/BuildsPanel.jsx'
 import Questions from './components/Questions.jsx'
 import { loadApps, rememberApp } from './lib/myApps.js'
+import { forgetPending, rememberPending, settlePending } from './lib/pendingBuilds.js'
 import { MAX_PROMPT_CHARS } from './lib/prompt.js'
 import { pausedNote } from './lib/trial.js'
 import { useInputMode, useIsPhone } from './lib/inputMode.js'
@@ -90,6 +91,25 @@ export default function App() {
     }
   }, [])
 
+  // Builds that finished while Vyskar was closed go into Your apps when it
+  // opens again, or comes back to the front.
+  useEffect(() => {
+    let checking = false
+    const settle = () => {
+      if (checking || document.visibilityState === 'hidden') return
+      checking = true
+      settlePending(getJob)
+        .then((changed) => changed && setApps(loadApps()))
+        .catch(() => {})
+        .finally(() => {
+          checking = false
+        })
+    }
+    settle()
+    document.addEventListener('visibilitychange', settle)
+    return () => document.removeEventListener('visibilitychange', settle)
+  }, [])
+
   useEffect(() => {
     getVoice()
       .then((v) => setServerVoice(Boolean(v.enabled)))
@@ -132,6 +152,8 @@ export default function App() {
         answers,
       })
       jobInfo.current[job_id] = { editKey: edit_key || changing?.editKey, prompt: prompt.trim() }
+      // Kept in storage too, in case Vyskar is closed before the build ends.
+      rememberPending(job_id, jobInfo.current[job_id])
       setJobId(job_id)
       // Once notifications are allowed, the server can push when it's done.
       Promise.resolve(notifyAsked.current).then(() => watchBuild(job_id))
@@ -173,6 +195,7 @@ export default function App() {
     // A bought build cancelled before it started was given back.
     if (job?.credit_refunded) loadCredits().then(setCredits).catch(() => {})
     const info = job && jobInfo.current[job.job_id]
+    if (job?.job_id) forgetPending(job.job_id)
     if (job?.status === 'succeeded' && job.app_name && info) {
       setApps(
         rememberApp({
