@@ -1,12 +1,10 @@
 """Voice input for phones: the browser records, Sarvam turns it into text."""
 
-import os
-
 from fastapi import APIRouter, HTTPException, Request
 
 from api.env import env_int
 from api.limits import HourlyCounter, client_ip
-from tools.sarvam import SpeechError, transcribe
+from tools.sarvam import SpeechError, server_key, transcribe
 
 router = APIRouter(prefix="/api")
 
@@ -26,12 +24,12 @@ def _check_limit(ip: str, now: float | None = None) -> None:
 @router.get("/voice")
 def voice_status():
     """Whether the server can turn speech into text."""
-    return {"enabled": bool(os.environ.get("SARVAM_API_KEY"))}
+    return {"enabled": server_key() is not None}
 
 
 @router.post("/transcribe")
 async def transcribe_speech(request: Request):
-    key = os.environ.get("SARVAM_API_KEY")
+    key = server_key()
     if not key:
         raise HTTPException(status_code=503, detail=NOT_SET_UP)
     if not request.headers.get("content-type", "").startswith("audio/wav"):
