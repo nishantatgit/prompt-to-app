@@ -3,10 +3,13 @@
 const KEY = 'vyskar.apps'
 const MAX_APPS = 50
 
+// Entries without a name are skipped: one damaged entry would otherwise stop
+// the whole page from drawing, on every visit.
 export function loadApps() {
   try {
     const apps = JSON.parse(localStorage.getItem(KEY) || '[]')
-    return Array.isArray(apps) ? apps : []
+    if (!Array.isArray(apps)) return []
+    return apps.filter((app) => app && typeof app === 'object' && typeof app.name === 'string' && app.name)
   } catch {
     return []
   }
