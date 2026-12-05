@@ -15,6 +15,11 @@ workspaces_cleaned is logged after a build when the packages and outputs of
 finished builds were deleted from WORKSPACES_DIR; "count" is how many job
 folders were cleaned.
 
+credit_refunded is logged when a bought build is given back; "reason" says
+why: cancelled_in_queue (cancelled before it started) or cut_off_by_restart
+(the build was still queued or running when the API stopped, so it never
+finished; given back when the API opens the credits store again).
+
 bad_setting is logged once when a whole-number setting such as
 FREE_TRIAL_BUILDS is blank or mistyped; "name" says which, "using" is the
 default used instead, and the value itself is never logged (see api/env.py).

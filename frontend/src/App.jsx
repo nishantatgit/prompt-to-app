@@ -170,8 +170,9 @@ export default function App() {
   const handleDone = useCallback((job) => {
     setRunning(false)
     notifyBuildDone(job)
-    // A bought build cancelled before it started was given back.
-    if (job?.credit_refunded) loadCredits().then(setCredits).catch(() => {})
+    // A bought build cancelled before it started was given back, and so is
+    // one lost to a server restart (job is null then).
+    if (!job || job.credit_refunded) loadCredits().then(setCredits).catch(() => {})
     const info = job && jobInfo.current[job.job_id]
     if (job?.status === 'succeeded' && job.app_name && info) {
       setApps(
