@@ -21,7 +21,12 @@ const API = (process.env.VYSKAR_API || 'http://localhost:8000').replace(/\/$/, '
 const PROVIDER = process.env.PROVIDER || 'anthropic'
 const KEY = process.env.LLM_API_KEY
 const POLL_MS = Number(process.env.POLL_MS || 10_000)
-const FINISHED = new Set(['succeeded', 'failed', 'rejected'])
+// The same as FINISHED_STATUSES in backend/api/jobs.py. A status missing here
+// keeps the run polling until GitHub stops it at the job's time limit.
+export const FINISHED = new Set(['succeeded', 'failed', 'rejected', 'cancelled'])
+// Polls in a row that may fail before an app counts as an error: a dropped
+// connection or a 5xx, such as the API restarting, is often gone a poll later.
+export const POLL_TRIES = 6
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(path.join(root, file), 'utf-8'))
@@ -50,13 +55,53 @@ export function pickApps(argv) {
 }
 
 async function api(route, options) {
-  const res = await fetch(`${API}${route}`, options)
+  let res
+  try {
+    res = await fetch(`${API}${route}`, options)
+  } catch (error) {
+    throw Object.assign(new Error(`${route} could not be reached: ${error.message}`), { passing: true })
+  }
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.detail || `${route} returned ${res.status}`)
+  if (!res.ok) {
+    // 5xx may pass; 4xx won't, such as a 404 for a build lost to a restart.
+    throw Object.assign(new Error(body.detail || `${route} returned ${res.status}`), {
+      passing: res.status >= 500,
+    })
+  }
   return body
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Polls a job until it finishes and returns its last view. A failed poll that
+// may pass is tried again, up to `tries` in a row, so one hiccup does not
+// mark an app as an error while its build goes on (and the next app's build
+// starts beside it). Other failures end the wait at once.
+export async function waitForJob(
+  jobId,
+  { getJob, wait = sleep, pollMs = POLL_MS, tries = POLL_TRIES, onStage = () => {}, onRetry = () => {} },
+) {
+  let lastStage
+  let failures = 0
+  for (;;) {
+    await wait(pollMs)
+    let job
+    try {
+      job = await getJob(jobId)
+    } catch (error) {
+      failures += 1
+      if (!error.passing || failures >= tries) throw error
+      onRetry(error, failures)
+      continue
+    }
+    failures = 0
+    if (job.stage && job.stage !== lastStage) {
+      onStage(job.stage)
+      lastStage = job.stage
+    }
+    if (FINISHED.has(job.status)) return job
+  }
+}
 
 async function buildOne(app) {
   const started = Date.now()
@@ -67,16 +112,12 @@ async function buildOne(app) {
   })
   console.log(`#${app.id} ${app.slug}: job ${job_id}`)
 
-  let job
-  let lastStage
-  do {
-    await sleep(POLL_MS)
-    job = await api(`/api/jobs/${encodeURIComponent(job_id)}`)
-    if (job.stage && job.stage !== lastStage) {
-      console.log(`#${app.id} ${app.slug}: ${job.stage}`)
-      lastStage = job.stage
-    }
-  } while (!FINISHED.has(job.status))
+  const job = await waitForJob(job_id, {
+    getJob: (id) => api(`/api/jobs/${encodeURIComponent(id)}`),
+    onStage: (stage) => console.log(`#${app.id} ${app.slug}: ${stage}`),
+    onRetry: (error, failures) =>
+      console.log(`#${app.id} ${app.slug}: poll ${failures} of ${POLL_TRIES} failed (${error.message}), trying again`),
+  })
 
   return {
     id: app.id,
