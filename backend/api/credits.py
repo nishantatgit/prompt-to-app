@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from api.credits_store import CreditStore
 from api.env import report_bad_setting
+from api.events import log_event
 from api.limits import HourlyCounter, client_ip
 from config import Settings, get_settings
 from tools import razorpay
@@ -110,11 +111,18 @@ _store: CreditStore | None = None
 
 def credit_store(settings: Settings) -> CreditStore:
     """One store per process. DATA_DIR is Fly's volume; without it, next to
-    the workspaces (fine for tests, lost on deploy)."""
+    the workspaces (fine for tests, lost on deploy).
+
+    Opened before this process spends any build, so a build spent but never
+    finished was cut off by the deploy or restart before this one: it is
+    given back here."""
     global _store
     if _store is None:
         folder = os.getenv("DATA_DIR") or settings.workspaces_dir
-        _store = CreditStore(Path(folder) / "credits.db")
+        store = CreditStore(Path(folder) / "credits.db")
+        for job_id in store.give_back_unfinished():
+            log_event("credit_refunded", job_id, reason="cut_off_by_restart")
+        _store = store
     return _store
 
 

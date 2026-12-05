@@ -142,7 +142,9 @@ export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, on
       } catch (err) {
         if (stopped) return
         if (err.message === 'job not found') {
-          setError('This build was lost because the server restarted. Please start it again.')
+          setError(
+            'This build was lost because the server restarted. Please start it again. If it used a bought build, you have that build back.',
+          )
           onDone?.(null)
           return
         }

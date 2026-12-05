@@ -196,6 +196,17 @@ def _clean_finished_workspaces(job: dict) -> None:
 JOB_FINISHED_HOOKS.append(_clean_finished_workspaces)
 
 
+def _finish_bought_build(job: dict) -> None:
+    """A bought build that ended stays spent, even across a restart. Spending
+    it opened the store in this process, and jobs live only in this process."""
+    store = open_store()
+    if job.get("paid") and store is not None:
+        store.finish(job["job_id"])
+
+
+JOB_FINISHED_HOOKS.append(_finish_bought_build)
+
+
 def server_key(settings: Settings) -> str | None:
     """Vyskar's own key for free and bought builds, or None when unset."""
     try:
@@ -409,6 +420,10 @@ def cancel_build(job_id: str):
             mark_credit_refunded(job_id)
             log_event("credit_refunded", job_id, reason="cancelled_in_queue")
         job = get_job(job_id)
+    elif job.get("paid") and store is not None:
+        # Cancelled while running: it stays spent, even if a restart comes
+        # before the build reaches its next step and finishes.
+        store.finish(job_id)
     return public_view(job)
 
 
