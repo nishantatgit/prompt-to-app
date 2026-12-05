@@ -9,6 +9,8 @@ from tools.test_report import ANSI_CODES, free_port, parse_results, summarize
 RESULTS_FILE = "playwright-results.json"
 REPORT_FILE = "test-report.json"
 
+UNREADABLE_REPORT = "Tests did not run to the end: their report could not be read."
+
 NOT_RESTORED = (
     "The tests' data couldn't be removed from the app's database, so the app "
     "was not put online with it. Build again in a minute. ({error})"
@@ -58,8 +60,19 @@ def run_tests(state: dict) -> dict:
             "test_report_path": "",
         }
 
-    raw = json.loads(results_path.read_text())
-    cases = parse_results(raw)
+    try:
+        raw = json.loads(results_path.read_text())
+        cases = parse_results(raw)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        # A run stopped while Playwright was writing its report (such as by
+        # the time limit) leaves it cut short. That is the same as no report:
+        # the app still goes online, marked as untested, instead of the whole
+        # build failing with a JSON error.
+        return {
+            "tests_ok": False,
+            "test_summary": UNREADABLE_REPORT + "\n" + run.log[-2000:],
+            "test_report_path": "",
+        }
     context = requirement_context(state["architecture"], state["requirements"])
     for case in cases:
         case.update(context.get(case["criterion_id"], {}))
