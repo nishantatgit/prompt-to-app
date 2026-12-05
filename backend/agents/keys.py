@@ -18,6 +18,10 @@ BILLING_PAGES = {
 # The cheapest model call that still needs credit: one token in, one out.
 # Listing models is free, so it cannot tell whether the account has credit.
 CREDIT_CHECK_MODEL = "claude-haiku-5-5"
+# OpenAI builds run on this model (DEFAULT_MODEL in api/routes.py), so the
+# check asks the model the build will use. Any answer other than "no quota"
+# lets the build go ahead, as before.
+OPENAI_CREDIT_CHECK_MODEL = "gpt-6.1-sol"
 
 
 class KeyRejected(Exception):
@@ -75,6 +79,11 @@ def check_key(provider: str, api_key: str, timeout: float = 10) -> None:
         elif provider == "openai":
             client = openai.OpenAI(api_key=api_key, timeout=timeout, max_retries=0)
             client.models.list()
+            client.chat.completions.create(
+                model=OPENAI_CREDIT_CHECK_MODEL,
+                max_completion_tokens=1,
+                messages=[{"role": "user", "content": "ok"}],
+            )
     except AUTH_ERRORS as error:
         raise KeyRejected(rejected_message(provider), reason="rejected") from error
     except Exception as error:
