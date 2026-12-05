@@ -35,14 +35,80 @@ const CVD = {
 
 export type Vision = 'normal' | keyof typeof CVD
 
+// A number from a CSS color function: "none" is 0, and a percentage is a
+// share of `full` (what 100% means for that channel).
+function channel(text: string, full: number): number {
+  if (text === 'none') return 0
+  if (text.endsWith('%')) return (parseFloat(text) / 100) * full
+  return parseFloat(text)
+}
+
+const alphaOf = (text: string | undefined) => (text === undefined ? 1 : channel(text, 1))
+
+// From linear sRGB (0 to 1, may be out of range) to 0 to 255, clipped to the
+// sRGB gamut the way the screen shows it.
+function fromLinear(lin: [number, number, number]): RGB {
+  return lin.map((v) => {
+    const c = Math.min(1, Math.max(0, v))
+    const encoded = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055
+    return Math.round(encoded * 255)
+  }) as RGB
+}
+
+// Inverse of oklab() below (Ottosson's matrices).
+function oklabToRgb(L: number, a: number, b: number): RGB {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
+  return fromLinear([
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ])
+}
+
+const NUM = '(none|-?[\\d.]+(?:e-?\\d+)?%?)'
+const FUNC = (name: string) =>
+  new RegExp(`^${name}\\(\\s*${NUM}\\s+${NUM}\\s+${NUM}(?:deg)?\\s*(?:/\\s*${NUM})?\\s*\\)$`, 'i')
+const OKLCH = FUNC('oklch')
+const OKLAB = FUNC('oklab')
+const SRGB = new RegExp(
+  `^color\\(\\s*(srgb|srgb-linear)\\s+${NUM}\\s+${NUM}\\s+${NUM}\\s*(?:/\\s*${NUM})?\\s*\\)$`,
+  'i',
+)
+
+// Reads a color as getComputedStyle gives it. Chrome keeps oklch() and
+// oklab() as written, and Tailwind 4 (the template every app starts from)
+// writes its whole palette in oklch(), so those are read too, not skipped.
+// Returns null for colors that are not one (none, url(#gradient)) and for
+// mostly transparent ones, which are not series colors.
 export function parseColor(css: string): RGB | null {
-  const m = css.match(/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/)
+  const text = css.trim()
+  const m = text.match(/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/)
   if (m) {
-    const alpha = m[4] === undefined ? 1 : parseFloat(m[4]) / (m[4].endsWith('%') ? 100 : 1)
-    if (alpha < 0.5) return null // mostly transparent: not a series color
+    if (alphaOf(m[4]) < 0.5) return null
     return [Number(m[1]), Number(m[2]), Number(m[3])]
   }
-  const hex = css.trim().match(/^#([\da-f]{3}|[\da-f]{6})$/i)
+  const lch = text.match(OKLCH)
+  if (lch) {
+    if (alphaOf(lch[4]) < 0.5) return null
+    const [L, C, H] = [channel(lch[1], 1), channel(lch[2], 0.4), channel(lch[3], 360)]
+    const hue = (H * Math.PI) / 180
+    return oklabToRgb(L, C * Math.cos(hue), C * Math.sin(hue))
+  }
+  const lab = text.match(OKLAB)
+  if (lab) {
+    if (alphaOf(lab[4]) < 0.5) return null
+    return oklabToRgb(channel(lab[1], 1), channel(lab[2], 0.4), channel(lab[3], 0.4))
+  }
+  const srgb = text.match(SRGB)
+  if (srgb) {
+    if (alphaOf(srgb[5]) < 0.5) return null
+    const values = [srgb[2], srgb[3], srgb[4]].map((v) => channel(v, 1)) as [number, number, number]
+    if (srgb[1].toLowerCase() === 'srgb-linear') return fromLinear(values)
+    return values.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)) as RGB
+  }
+  const hex = text.match(/^#([\da-f]{3}|[\da-f]{6})$/i)
   if (!hex) return null
   const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1]
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB

@@ -32,7 +32,9 @@ async function readCharts(page: Page): Promise<Chart[]> {
         let background = 'rgb(255, 255, 255)'
         for (let el: Element | null = svg; el; el = el.parentElement) {
           const bg = getComputedStyle(el).backgroundColor
-          if (bg && !/rgba\(.*,\s*0\)|transparent/.test(bg)) {
+          // Transparent as rgba(0, 0, 0, 0), or with "/ 0" in oklch() and
+          // the other color functions Tailwind 4's colors come out as.
+          if (bg && !/rgba\(.*,\s*0\)|\/\s*0%?\s*\)$|transparent/.test(bg)) {
             background = bg
             break
           }

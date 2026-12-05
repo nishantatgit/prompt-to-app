@@ -1,0 +1,29 @@
+name: Benchmark helpers
+
+# Unit tests for the benchmark's helper code (chart color checks). Plain Node,
+# no browser, no model and no deployed app, so it needs no secrets and costs
+# nothing. It does not run the benchmark itself.
+on:
+  pull_request:
+    paths:
+      - "benchmark/helpers/**"
+      - ".github/workflows/benchmark-helpers.yml"
+  push:
+    branches: [main]
+    paths:
+      - "benchmark/helpers/**"
+      - ".github/workflows/benchmark-helpers.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: benchmark
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # 22.18 or later runs the .ts tests without a build step
+          node-version: 22
+      - run: node --test helpers/*.test.ts
