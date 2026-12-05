@@ -48,8 +48,14 @@ html {
   scroll-behavior: smooth;
 }
 
+/* viewport-fit=cover (index.html) lets the page use the whole screen, and
+   the installed iPhone app draws it under the status bar. These insets keep
+   text out from under the notch when the phone is sideways; the header and
+   /admin add the top one, so it is not counted twice. All are 0 elsewhere. */
 body {
   margin: 0;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   background: var(--color-ink);
   color: var(--color-fg);
   font-family: var(--font-sans);
