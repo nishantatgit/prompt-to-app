@@ -17,13 +17,16 @@ def auth_error(module):
 
 class FakeClient:
     """Stands in for the Anthropic or OpenAI client: models.list() raises
-    `error`, messages.create() raises `call_error`, or both return nothing."""
+    `error`, messages.create() (Anthropic) or chat.completions.create()
+    (OpenAI) raises `call_error`, or both return nothing."""
 
     def __init__(self, error=None, call_error=None):
         self.error = error
         self.call_error = call_error
         self.models = self
         self.messages = self
+        self.chat = self
+        self.completions = self
         self.created = []
 
     def __call__(self, **kwargs):
@@ -72,6 +75,44 @@ def test_other_errors_from_the_credit_call_do_not_block(monkeypatch):
     missing = anthropic.NotFoundError("model not found", response=response, body=None)
     monkeypatch.setattr(keys.anthropic, "Anthropic", FakeClient(call_error=missing))
     check_key("anthropic", "sk-ant-good")
+
+
+def test_valid_openai_key_passes_with_a_one_token_call(monkeypatch):
+    client = FakeClient()
+    monkeypatch.setattr(keys.openai, "OpenAI", client)
+    check_key("openai", "sk-good")
+    assert client.created[0]["max_completion_tokens"] == 1
+    assert client.created[0]["model"] == keys.OPENAI_CREDIT_CHECK_MODEL
+
+
+def test_openai_account_without_quota_is_caught_before_the_build(monkeypatch):
+    # Listing models is free, so only the one-token call can find this.
+    monkeypatch.setattr(keys.openai, "OpenAI", FakeClient(call_error=openai_quota_error()))
+    with pytest.raises(KeyRejected, match="Your OpenAI account has no credit left") as caught:
+        check_key("openai", "sk-broke")
+    assert caught.value.reason == "no_credit"
+
+
+def test_other_errors_from_the_openai_credit_call_do_not_block(monkeypatch):
+    response = httpx.Response(400, request=REQUEST)
+    refused = openai.BadRequestError(
+        "max_completion_tokens is too small", response=response, body=None
+    )
+    monkeypatch.setattr(keys.openai, "OpenAI", FakeClient(call_error=refused))
+    check_key("openai", "sk-good")
+
+
+def test_openai_rate_limit_that_is_not_quota_does_not_block(monkeypatch):
+    response = httpx.Response(429, request=REQUEST)
+    busy = openai.RateLimitError("Rate limit reached for requests", response=response, body=None)
+    monkeypatch.setattr(keys.openai, "OpenAI", FakeClient(call_error=busy))
+    check_key("openai", "sk-good")
+
+
+def test_openai_credit_check_asks_the_model_openai_builds_use():
+    from api.routes import DEFAULT_MODEL
+
+    assert keys.OPENAI_CREDIT_CHECK_MODEL == DEFAULT_MODEL["openai"]
 
 
 def test_no_credit_during_a_build_gets_its_own_reason():
