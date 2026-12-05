@@ -199,7 +199,7 @@ export default function VoiceComposer({
   return (
     <section
       aria-label="Describe your app by voice"
-      className={`flex flex-col items-center justify-center gap-7 text-center ${compact ? '' : 'min-h-[calc(100svh-12rem)]'}`}
+      className={`flex flex-col items-center justify-center gap-7 text-center ${compact ? '' : 'min-h-[calc(100svh_-_12rem_-_env(safe-area-inset-top))]'}`}
     >
       <h1 className="font-display text-[26px] font-bold leading-tight">
         {listening ? 'Listening...' : transcribing ? 'Got it' : reviewing ? `${buildLabel.replace(' my app', '')} this?` : title}

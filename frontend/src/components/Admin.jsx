@@ -146,7 +146,7 @@ export default function Admin() {
   const shown = (rows || []).filter((r) => filter === 'all' || r.kind === filter)
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-3xl flex-col gap-5 px-4 py-8">
+    <main className="mx-auto flex min-h-dvh max-w-3xl flex-col gap-5 px-4 pb-8 pt-[calc(2rem_+_env(safe-area-inset-top))]">
       <header className="flex items-center justify-between gap-3">
         <h1 className="font-display text-xl font-bold">Feedback</h1>
         {token && (
