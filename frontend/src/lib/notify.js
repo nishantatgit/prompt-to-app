@@ -42,7 +42,7 @@ export async function notifyBuildDone(job) {
   const options = {
     body: message.body,
     icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    badge: '/badge-96.png', // white check on nothing, like sw.js
     tag: job.job_id,
     data: { url: message.url },
   }

@@ -11,7 +11,7 @@
 //   always be live.
 
 const CACHE = 'vyskar-v3'
-const SHELL = ['/', '/site.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png']
+const SHELL = ['/', '/site.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/badge-96.png']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)))
@@ -89,7 +89,10 @@ self.addEventListener('push', (event) => {
       await self.registration.showNotification(message.title || 'Your build finished', {
         body: message.body || 'Tap to see it.',
         icon: '/icon-192.png',
-        badge: '/icon-192.png',
+        // Android draws the badge in the status bar from its see-through
+        // parts only, so it must be a white shape on nothing: the square app
+        // icon showed as a blank white square.
+        badge: '/badge-96.png',
         tag: message.tag || undefined,
         silent: watching,
         data: { url: message.url || '/' },
