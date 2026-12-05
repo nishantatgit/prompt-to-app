@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import Root from './Root.jsx'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { isAdminPage } from './lib/admin.js'
 import { loadClarity } from './lib/clarity.js'
 import { registerServiceWorker } from './lib/pwa.js'
@@ -9,7 +10,9 @@ import { hideSplash } from './lib/splash.js'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <Root />
+    <ErrorBoundary>
+      <Root />
+    </ErrorBoundary>
   </StrictMode>,
 )
 
