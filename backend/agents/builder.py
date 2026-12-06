@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -10,10 +11,28 @@ PROMPT = "\n".join(
 )
 
 
+# A line that opens a fenced code block, such as ```jsx
+OPENING_FENCE = re.compile(r"^```[\w.+-]*[ \t]*$", re.MULTILINE)
+
+# How the first line of an App.jsx can begin. A reply that starts any other
+# way, such as "The build failed because...", is prose around the code.
+CODE_STARTS = ("import ", "import{", "export ", "//", "/*", "'use ", '"use ', "const ", "function ")
+
+
 def strip_fences(text: str) -> str:
+    """The file in the model's reply. The prompt asks for the bare file, but
+    a model sometimes wraps it in a fence, or explains the fix first ("The
+    build failed because... Here is the corrected file:") and fences the
+    code after that. Writing that prose into App.jsx fails the build and
+    spends a retry, so the fenced code is taken out of it."""
     text = text.strip()
+    if not text.startswith("```") and not text.startswith(CODE_STARTS):
+        opening = OPENING_FENCE.search(text)
+        if opening:
+            text = text[opening.start() :]
     if text.startswith("```"):
-        text = text.split("\n", 1)[1]
+        # Drop the opening fence line, even when nothing follows it.
+        text = text.split("\n", 1)[1] if "\n" in text else ""
         text = text.rsplit("```", 1)[0]
     return text.strip() + "\n"
 
