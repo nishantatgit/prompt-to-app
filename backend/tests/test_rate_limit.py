@@ -108,3 +108,24 @@ def test_hourly_counter_forgets_networks_with_no_recent_try():
     assert counter.keys() == {"6.6.6.6", "7.7.7.7"}
     counter.clear()
     assert counter.keys() == set()
+
+
+def test_a_build_given_back_frees_its_slot(clock):
+    for _ in range(3):
+        limits.check_rate_limit(request())
+    limits.give_back_build(request())
+    limits.check_rate_limit(request())  # does not raise: the refused build was given back
+    with pytest.raises(HTTPException):
+        limits.check_rate_limit(request())
+
+
+def test_giving_back_touches_only_that_network(clock):
+    limits.check_rate_limit(request(fly_ip="5.5.5.5"))
+    limits.check_rate_limit(request(fly_ip="6.6.6.6"))
+    limits.give_back_build(request(fly_ip="5.5.5.5"))
+    assert set(limits._hits) == {"6.6.6.6"}
+
+
+def test_giving_back_without_a_counted_build_does_nothing(clock):
+    limits.give_back_build(request(fly_ip="7.7.7.7"))
+    assert limits._hits == {}

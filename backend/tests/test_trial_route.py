@@ -296,3 +296,19 @@ def test_no_bonus_offer_without_a_visitor_id(client, monkeypatch):
     )
     assert reply.status_code == 200
     assert reply.json()["bonus_builds"] == 0
+
+
+def test_a_build_that_lost_the_race_keeps_the_networks_hourly_slot(client, monkeypatch):
+    from api import limits
+
+    monkeypatch.setattr(routes, "check_rate_limit", limits.check_rate_limit)
+    limits._hits.clear()
+    assert build(client).status_code == 202
+
+    def other_request_wins(provider, key):
+        routes.trial_ledger(client.settings).record_build("visitor-1", "testclient")
+
+    monkeypatch.setattr(routes, "check_key", other_request_wins)
+    assert build(client).status_code == 400
+    assert len(limits._hits["testclient"]) == 1  # only the build that started
+    limits._hits.clear()

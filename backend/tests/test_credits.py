@@ -311,6 +311,19 @@ def test_a_credit_spent_at_the_same_moment_says_so(client, monkeypatch):
     assert response.json()["detail"] == routes.CREDITS_USED_UP
 
 
+def test_a_credit_spent_at_the_same_moment_keeps_the_networks_hourly_slot(client, monkeypatch):
+    from api import limits
+
+    _, proof = buy(client, monkeypatch)
+    client.post("/api/credits/verify", json=proof)
+    monkeypatch.setattr(routes, "check_rate_limit", limits.check_rate_limit)
+    monkeypatch.setattr(CreditStore, "use", lambda self, visitor, job_id: False)
+    limits._hits.clear()
+    response = client.post("/api/build", json={"prompt": "A timer", "provider": "openai"})
+    assert response.status_code == 400
+    assert "testclient" not in limits._hits  # the refused build was not counted
+
+
 def test_without_credits_or_a_key_a_build_is_refused(client):
     response = client.post("/api/build", json={"prompt": "A timer", "provider": "openai"})
     assert response.status_code == 400

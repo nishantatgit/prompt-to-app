@@ -89,3 +89,17 @@ def check_rate_limit(request: Request) -> None:
                 headers={"Retry-After": str(retry_after)},
             )
         hits.append(now)
+
+
+def give_back_build(request: Request) -> None:
+    """Undo the last check_rate_limit for this network, for a build refused
+    after it passed: its credit or free build was just taken by another
+    build started at the same moment. A build that never started should not
+    use up one of the network's builds for the hour."""
+    ip = client_ip(request)
+    with _lock:
+        hits = _hits.get(ip)
+        if hits:
+            hits.pop()
+        if hits is not None and not hits:
+            del _hits[ip]
