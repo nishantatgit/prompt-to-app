@@ -28,15 +28,28 @@ def new_job_id() -> str:
 # volume next to the credits database, so they go once the build is over.
 BUILD_OUTPUT = ("node_modules", "dist", "test-results", "playwright-report")
 
+# The database keys an app's build writes into its folder (agents/database.py):
+# .env.database holds the Postgres connection string, password included, for
+# the migrations, and .env.local the browser keys for the local build. Only
+# the build itself reads them. Deploys never upload them, and a later change
+# to the app gets fresh keys from Vercel into a new folder, so they go once
+# the build is over instead of staying on the volume for good.
+BUILD_KEYS = (".env.database", ".env.local")
+
 
 def remove_build_output(job_dir: Path) -> None:
-    """Delete a finished build's packages and outputs, keeping its source."""
+    """Delete a finished build's packages, outputs and database keys, keeping
+    its source."""
     for name in BUILD_OUTPUT:
         path = Path(job_dir) / name
         if path.is_symlink():
             path.unlink(missing_ok=True)
         elif path.is_dir():
             shutil.rmtree(path, ignore_errors=True)
+    for name in BUILD_KEYS:
+        path = Path(job_dir) / name
+        if path.is_symlink() or path.is_file():
+            path.unlink(missing_ok=True)
 
 
 def sweep_build_output(workspaces_dir: Path, is_active) -> list[str]:
@@ -50,7 +63,10 @@ def sweep_build_output(workspaces_dir: Path, is_active) -> list[str]:
     for job_dir in sorted(root.iterdir()):
         if not job_dir.is_dir() or job_dir.is_symlink() or is_active(job_dir.name):
             continue
-        if any((job_dir / name).exists() or (job_dir / name).is_symlink() for name in BUILD_OUTPUT):
+        if any(
+            (job_dir / name).exists() or (job_dir / name).is_symlink()
+            for name in (*BUILD_OUTPUT, *BUILD_KEYS)
+        ):
             remove_build_output(job_dir)
             cleaned.append(job_dir.name)
     return cleaned
