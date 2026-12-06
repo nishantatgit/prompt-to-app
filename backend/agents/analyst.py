@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from pathlib import Path
 from typing import Literal
 
@@ -60,11 +61,20 @@ class Requirements(BaseModel):
         return {r.id for r in self.requirements}
 
 
+def _keep(char: str) -> bool:
+    # Letters, digits, apostrophes and spaces stay. So do combining marks:
+    # the vowel signs of Hindi, Tamil, Bengali and other Indian scripts are
+    # marks, not letters, and "\w" alone would turn "दिन" (day) into "द न",
+    # the same as "दान" (gift), so a quote of words not in the request passed.
+    return char.isalnum() or char in "_'" or char.isspace() or unicodedata.category(char)[0] == "M"
+
+
 def _normalize(text: str) -> str:
-    text = text.lower()
+    # NFC: the same letter typed as one character or as letter plus mark
+    # compares equal.
+    text = unicodedata.normalize("NFC", text).lower()
     text = text.replace("’", "'").replace("‘", "'")
-    text = text.replace("“", '"').replace("”", '"')
-    text = re.sub(r"[^\w\s']", " ", text)
+    text = "".join(char if _keep(char) else " " for char in text)
     return re.sub(r"\s+", " ", text).strip()
 
 
