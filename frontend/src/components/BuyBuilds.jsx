@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createOrder, restoreBuilds, verifyPayment } from '../lib/api.js'
+import { paymentIdFrom } from '../lib/paymentId.js'
 import { pay } from '../lib/razorpay.js'
 
 const rupees = (n) => `₹${n.toLocaleString('en-IN')}`
@@ -18,7 +19,7 @@ export default function BuyBuilds({ credits, onBought }) {
     setError('')
     setDone('')
     try {
-      const { builds_left } = await restoreBuilds(restoreId.trim())
+      const { builds_left } = await restoreBuilds(paymentIdFrom(restoreId))
       setDone(`Restored. You have ${builds_left} builds.`)
       setRestoring(false)
       onBought(builds_left)
