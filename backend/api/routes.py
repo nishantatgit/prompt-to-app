@@ -181,9 +181,10 @@ def _job_running(job_id: str) -> bool:
 
 
 def _clean_finished_workspaces(job: dict) -> None:
-    """After each build, delete the packages and outputs of every build that
-    is over, this one included: they are rebuilt from source when needed, and
-    otherwise fill the volume the credits database lives on."""
+    """After each build, delete the packages, outputs and database keys of
+    every build that is over, this one included: they are rebuilt from source
+    when needed, and otherwise fill the volume the credits database lives on.
+    The keys include each database's password, which no finished build needs."""
     workspace = (job.get("state") or {}).get("workspace_dir")
     if not workspace:
         return  # stopped before it had a folder: nothing new to clean
