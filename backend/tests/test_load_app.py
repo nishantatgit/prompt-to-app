@@ -1,7 +1,14 @@
 import json
 
 from agents.deploy import app_name
-from agents.load_app import NO_SPEC, NOT_FOUND, after_load_app, make_load_app, planning_prompt
+from agents.load_app import (
+    NO_SPEC,
+    NOT_FOUND,
+    NOT_LOADED,
+    after_load_app,
+    make_load_app,
+    planning_prompt,
+)
 from tools.spec import read_spec, write_spec
 
 HISTORY = [{"job_id": "j1", "prompt": "A guestbook where visitors leave notes", "at": "x"}]
@@ -79,3 +86,37 @@ def test_a_change_keeps_the_apps_name_and_adds_only_the_change_to_history(tmp_pa
         "A guestbook where visitors leave notes",
         "Add a dark mode",
     ]
+
+
+def logged(out):
+    return [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+
+
+def test_vercel_refusing_the_download_says_to_try_again_without_its_reply(tmp_path, capsys):
+    def refused(token, deployment, dest):
+        raise RuntimeError("Vercel 502: <!DOCTYPE html><html>Bad gateway at api.vercel.com</html>")
+
+    out = change(tmp_path, download=refused)
+    assert out == {"errors": [NOT_LOADED.format(name="gb-311a1a")]}
+    assert after_load_app(out) == "__end__"
+    (event,) = [e for e in logged(capsys.readouterr().out) if e["event"] == "app_load_failed"]
+    assert event == {
+        "event": "app_load_failed",
+        "ts": event["ts"],
+        "job_id": "26-11-15-1-abcdef1234",
+        "app": "gb-311a1a",
+        "error": "RuntimeError",
+        "status": 502,
+    }
+
+
+def test_a_network_error_says_to_try_again_and_logs_only_its_type(tmp_path, capsys):
+    def offline(token, name):
+        raise ConnectionError("[Errno -3] Temporary failure in name resolution")
+
+    out = change(tmp_path, find=offline)
+    assert out == {"errors": [NOT_LOADED.format(name="gb-311a1a")]}
+    printed = capsys.readouterr().out
+    (event,) = [e for e in logged(printed) if e["event"] == "app_load_failed"]
+    assert event["error"] == "ConnectionError" and event["status"] is None
+    assert "name resolution" not in printed

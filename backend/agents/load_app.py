@@ -7,10 +7,18 @@ Runs after the guard. For a new app it does nothing. For a change it:
   analyst and architect describe the full app, not only the change
 - remembers the migrations already in the app, which ran against its
   database before and must not run again
+
+When Vercel can't be reached or refuses a request, the person sees a short
+sentence saying to try again, not Vercel's raw reply (which can be a whole
+HTML error page) or a network error. What went wrong is logged as an
+app_load_failed event instead: the exception's class name and, for an error
+reply from Vercel, its status code, never the reply itself.
 """
 
+import re
 from pathlib import Path
 
+from api.events import log_event
 from tools import vercel
 from tools.spec import read_spec
 from tools.supabase import migration_files
@@ -22,6 +30,21 @@ NO_SPEC = (
     "{name} was built before Vyskar saved specs with apps, so it cannot be "
     "changed. Build it again to make it changeable."
 )
+NOT_LOADED = "Vyskar couldn't open {name} to change it just now. Try again in a minute."
+
+# tools/vercel.py raises "Vercel <status>: <reply>" for an error reply.
+VERCEL_STATUS = re.compile(r"^Vercel (\d{3}):")
+
+
+def log_load_failed(job_id: str, name: str, error: Exception) -> None:
+    status = VERCEL_STATUS.match(str(error))
+    log_event(
+        "app_load_failed",
+        job_id,
+        app=name,
+        error=type(error).__name__,
+        status=int(status.group(1)) if status else None,
+    )
 
 
 def planning_prompt(history: list[dict], change: str) -> str:
@@ -55,7 +78,8 @@ def make_load_app(
             job_dir = create_workspace(workspaces_dir, state["job_id"])
             download(token, deployment, job_dir)
         except Exception as error:
-            return {"errors": [f"Could not load {name}: {error}"[:2000]]}
+            log_load_failed(state["job_id"], name, error)
+            return {"errors": [NOT_LOADED.format(name=name)]}
         spec = read_spec(job_dir)
         if not spec or not spec.get("history"):
             return {"errors": [NO_SPEC.format(name=name)]}
