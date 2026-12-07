@@ -34,6 +34,15 @@ PROMPT = ChatPromptTemplate.from_messages(
 )
 
 
+# Every e2e test of a plan was dropped (see drop_invalid_tests). The plan
+# itself would pass, but the app would go online with nothing to run, so the
+# planner is asked again with the reasons, while it has attempts left.
+NO_E2E_TESTS_LEFT = (
+    "every e2e test was dropped, so the app would have no tests. "
+    "Fix the reasons below and return the plan again"
+)
+
+
 def forbidden_locators(code: str) -> list[str]:
     return [name for name, pattern in FORBIDDEN_LOCATORS.items() if re.search(pattern, code)]
 
@@ -149,7 +158,10 @@ def check_against(plan: TestPlan, arch: Architecture) -> list[str]:
     return errors
 
 
-def make_test_planner(llm: BaseChatModel):
+def make_test_planner(llm: BaseChatModel, max_attempts: int | None = None):
+    """max_attempts: the graph's limit for this agent. On the last attempt a
+    plan whose e2e tests were all dropped is accepted as before, so the app
+    still goes online, untested, instead of the whole build failing."""
     chain = PROMPT | structured(llm, TestPlan)
 
     def test_planner(state: dict) -> dict:
@@ -178,6 +190,9 @@ def make_test_planner(llm: BaseChatModel):
         else:
             plan, dropped, untested = drop_invalid_tests(out["parsed"], architecture)
             problems = check_against(plan, architecture)
+            last_attempt = max_attempts is not None and attempts >= max_attempts
+            if not plan.e2e_tests and not last_attempt:
+                problems = [NO_E2E_TESTS_LEFT, *dropped, *problems]
 
         if problems:
             return {
