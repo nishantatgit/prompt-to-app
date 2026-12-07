@@ -23,10 +23,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from api.jobs import FINISHED_STATUSES, JOB_FINISHED_HOOKS, get_job
+from api.limits import HourlyCounter, client_ip
 from config import Settings, get_settings
 from tools.gate import percent_text
 
@@ -43,6 +44,14 @@ GONE = {404, 410}
 # live in memory). Such watches, and subscriptions not used since, are
 # deleted so the database does not keep growing or keep endpoints for good.
 STALE_SECONDS = 24 * 3600
+# A person watches a build from a phone or two. The pushes for a job are sent
+# one after another when it finishes, each waiting up to 10 seconds, so more
+# watchers than this are not saved: made up endpoints on a real push service
+# would otherwise hold up the end of the build and fill the volume.
+MAX_WATCHERS_PER_JOB = 5
+# Each build subscribes once per browser, so this is far above what a real
+# network needs and only stops a script.
+SUBSCRIBES_PER_HOUR = 30
 # The server posts to the endpoint a browser sends, so only the push services
 # of the main browsers are accepted: Chrome and Android, Safari, Firefox, Edge.
 PUSH_HOSTS = (
@@ -90,12 +99,20 @@ class PushStore:
         self._db.executescript(SCHEMA)
         self._lock = threading.Lock()
 
-    def watch(self, job_id: str, endpoint: str, p256dh: str, auth: str) -> None:
+    def watch(self, job_id: str, endpoint: str, p256dh: str, auth: str) -> bool:
         """Save the subscription (or its new keys) and have it watch the job.
-        `created` is refreshed each time, so it says when it was last used."""
+        `created` is refreshed each time, so it says when it was last used.
+        False, and nothing saved, when the job already has
+        MAX_WATCHERS_PER_JOB other watchers."""
         now = time.time()
         with self._lock:
             self._forget_stale(now)
+            others = self._db.execute(
+                "select count(*) from watches where job_id = ? and endpoint != ?",
+                (job_id, endpoint),
+            ).fetchone()[0]
+            if others >= MAX_WATCHERS_PER_JOB:
+                return False
             self._db.execute(
                 "insert into subscriptions values (?, ?, ?, ?) on conflict(endpoint) do update "
                 "set p256dh = excluded.p256dh, auth = excluded.auth, created = excluded.created",
@@ -104,6 +121,7 @@ class PushStore:
             self._db.execute(
                 "insert or ignore into watches values (?, ?, ?)", (job_id, endpoint, now)
             )
+        return True
 
     def _forget_stale(self, now: float) -> None:
         """Delete watches older than STALE_SECONDS, then subscriptions that
@@ -266,17 +284,27 @@ class WatchRequest(BaseModel):
     subscription: Subscription
 
 
+_subscribe_hits = HourlyCounter()
+
+
 @router.post("/push/subscribe")
-def subscribe(req: WatchRequest, settings: Settings = Depends(get_settings)):
+def subscribe(req: WatchRequest, request: Request, settings: Settings = Depends(get_settings)):
     """Push this browser a notification when the job finishes."""
     config = PushConfig.from_env()
     if not config.enabled:
         raise HTTPException(status_code=503, detail="Push notifications aren't on.")
     if get_job(req.job_id) is None:
         raise HTTPException(status_code=404, detail="job not found")
+    if not _subscribe_hits.allow(client_ip(request), SUBSCRIBES_PER_HOUR):
+        raise HTTPException(
+            status_code=429, detail="Too many notification requests from your network."
+        )
     sub = req.subscription
     store = push_store(settings)
-    store.watch(req.job_id, sub.endpoint, sub.keys.p256dh, sub.keys.auth)
+    if not store.watch(req.job_id, sub.endpoint, sub.keys.p256dh, sub.keys.auth):
+        raise HTTPException(
+            status_code=429, detail="This build already notifies as many devices as it can."
+        )
     # The browser subscribes after the person allows notifications, which can
     # take a while. If the build finished in the meantime, its finish hook
     # found no watchers, so the watch would never be pushed or cleared: push
