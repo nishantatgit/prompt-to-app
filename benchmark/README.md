@@ -60,4 +60,13 @@ yarn test:common             # only common checks
 yarn report                  # open the HTML report
 ```
 
+Check that every spec loads and every app in `apps.json` has common and
+specific tests tagged with its own `@appNN` and `@levelN`. It opens no browser
+and needs no deployed apps, and it runs on pull requests and before each
+benchmark run builds anything:
+
+```bash
+yarn check-specs
+```
+
 Apps without a URL are skipped.

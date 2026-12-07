@@ -1,0 +1,31 @@
+name: Benchmark specs
+
+# Checks on every pull request that touches the benchmark that all its specs
+# load and every app has tests tagged with its own id and level. Lists the
+# tests only: no browser, no deployed apps, no secrets, no model calls.
+on:
+  pull_request:
+    paths:
+      - "benchmark/**"
+      - ".github/workflows/benchmark-specs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "benchmark/**"
+      - ".github/workflows/benchmark-specs.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: benchmark
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: benchmark/yarn.lock
+      - run: yarn install --frozen-lockfile --non-interactive
+      - run: yarn check-specs

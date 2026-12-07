@@ -132,6 +132,12 @@ jobs:
           yarn install --frozen-lockfile
           yarn playwright install --with-deps chromium
 
+      # Before any build is paid for: a spec that does not load, or that
+      # checks the wrong app, would only show up after every app was built.
+      - name: Check the specs load and cover every app
+        working-directory: benchmark
+        run: node scripts/check-specs.mjs
+
       - name: Start backend
         if: env.RETEST != 'true'
         working-directory: backend
