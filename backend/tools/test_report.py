@@ -59,9 +59,8 @@ def summarize(cases: list[dict], run_errors: list[str]) -> str:
 
 
 def trace_path(result):
+    """The Playwright trace saved for a test run, or None."""
     for a in result.get("attachments", []):
-        attachment_name = a.get("name")
-        print("attachment_name : ", attachment_name)
-        if attachment_name == "trace" and a.get("path"):
+        if a.get("name") == "trace" and a.get("path"):
             return a["path"]
     return None
