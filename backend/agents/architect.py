@@ -267,12 +267,29 @@ def validate_features_requirements_mapping(
     return errors
 
 
-def validate_coverage_matches_features(architecture: dict) -> list[str]:
+def validate_coverage_matches_features(
+    architecture: dict, requirement_ids: set[str] | None = None
+) -> list[str]:
+    """Coverage and features must tell the same story. A coverage entry that
+    names a feature or requirement that doesn't exist says so plainly: told
+    "F9's requirement_ids does not include R1", the model may add R1 to a
+    feature it never designed, or a requirement it was never given."""
     errors = []
     by_feature = {f["id"]: set(f["requirement_ids"]) for f in architecture["features"]}
     for entry in architecture["coverage"]:
+        if requirement_ids is not None and entry["requirement_id"] not in requirement_ids:
+            errors.append(
+                f"coverage lists requirement {entry['requirement_id']}, which is not "
+                "in the requirements; list only the given requirement ids"
+            )
+            continue
         for feature_id in entry["feature_ids"]:
-            if entry["requirement_id"] not in by_feature.get(feature_id, set()):
+            if feature_id not in by_feature:
+                errors.append(
+                    f"coverage says {feature_id} fulfils {entry['requirement_id']}, "
+                    f"but there is no feature {feature_id}"
+                )
+            elif entry["requirement_id"] not in by_feature[feature_id]:
                 errors.append(
                     f"coverage says {feature_id} fulfils {entry['requirement_id']}, "
                     f"but {feature_id}'s requirement_ids does not include it"
@@ -311,7 +328,7 @@ def make_architect(llm: BaseChatModel):
             requirement_ids = {r["id"] for r in requirements["requirements"]}
             problems = validate_features_requirements_mapping(
                 architecture, requirement_ids
-            ) + validate_coverage_matches_features(architecture)
+            ) + validate_coverage_matches_features(architecture, requirement_ids)
 
         if problems:
             return {
