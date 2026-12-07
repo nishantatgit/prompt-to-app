@@ -114,3 +114,29 @@ def test_native_structured_output_is_used_when_it_works():
     out = (PROMPT | structured(model, Plan)).invoke({"prompt": "A tip calculator"})
     assert out["parsed"].name == "native"
     assert model.sent == []
+
+
+class Spec(BaseModel):
+    name: str
+    code: str
+
+
+# A spec file that holds a ``` of its own, as e2e test code may.
+CODE = "// Run with:\n// ```bash\n// npx playwright test\n// ```\ntest('loads', async () => {})"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        json.dumps({"name": "e2e", "code": CODE}),
+        "```json\n" + json.dumps({"name": "e2e", "code": CODE}) + "\n```",
+        "Here is the plan:\n" + json.dumps({"name": "e2e", "code": CODE}) + "\nGood luck.",
+        "Here is the plan:\n```json\n" + json.dumps({"name": "e2e", "code": CODE}) + "\n```",
+    ],
+    ids=["bare", "fenced", "with words", "fenced with words"],
+)
+def test_a_fence_inside_the_json_does_not_cut_the_reply(reply):
+    model = FakeModel(replies=[reply])
+    out = (PROMPT | structured(model, Spec)).invoke({"prompt": "A tip calculator"})
+    assert out["parsing_error"] is None
+    assert out["parsed"] == Spec(name="e2e", code=CODE)
