@@ -151,6 +151,19 @@ def test_nothing_is_sent_when_push_is_off(tmp_path):
     assert send.sent == []
 
 
+def test_a_job_keeps_only_a_few_watchers(tmp_path):
+    store = PushStore(tmp_path / "push.db")
+    for n in range(push.MAX_WATCHERS_PER_JOB):
+        assert store.watch("job-1", f"https://push.example/{n}", "p", "a")
+    assert not store.watch("job-1", "https://push.example/extra", "p", "a")
+    # A device already watching can subscribe again, and other jobs are not held back.
+    assert store.watch("job-1", "https://push.example/0", "p2", "a2")
+    assert store.watch("job-2", "https://push.example/extra", "p", "a")
+    watchers = store.take_watchers("job-1")
+    assert len(watchers) == push.MAX_WATCHERS_PER_JOB
+    assert "https://push.example/extra" not in {w["endpoint"] for w in watchers}
+
+
 def test_subscriptions_survive_a_restart(tmp_path):
     PushStore(tmp_path / "push.db").watch("job-1", "https://push.example/1", "p", "a")
     store = PushStore(tmp_path / "push.db")
@@ -239,6 +252,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("VAPID_PRIVATE_KEY", "priv-key")
     monkeypatch.delenv("DATA_DIR", raising=False)
     monkeypatch.setattr(push, "_store", None)
+    push._subscribe_hits.clear()
     app.dependency_overrides[push.get_settings] = lambda: settings
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -349,3 +363,52 @@ def test_a_running_build_is_not_pushed_on_subscribe(client, monkeypatch):
     )
     assert recorder.sent == []
     assert len(push._store.take_watchers("running-job")) == 1
+
+
+def browser_subscription_n(n):
+    return {**browser_subscription(), "endpoint": f"https://fcm.googleapis.com/fcm/send/{n}"}
+
+
+def test_a_job_with_enough_watchers_refuses_more(client):
+    jobs.create_job("crowded-job", "a timer")
+    for n in range(push.MAX_WATCHERS_PER_JOB):
+        response = client.post(
+            "/api/push/subscribe",
+            json={"job_id": "crowded-job", "subscription": browser_subscription_n(n)},
+        )
+        assert response.status_code == 200
+    response = client.post(
+        "/api/push/subscribe",
+        json={"job_id": "crowded-job", "subscription": browser_subscription_n("extra")},
+    )
+    assert response.status_code == 429
+    assert "as many devices" in response.json()["detail"]
+    assert len(push._store.take_watchers("crowded-job")) == push.MAX_WATCHERS_PER_JOB
+
+
+def test_one_network_can_only_subscribe_so_often(client, monkeypatch):
+    monkeypatch.setattr(push, "SUBSCRIBES_PER_HOUR", 2)
+    for n in range(3):
+        jobs.create_job(f"busy-job-{n}", "a timer")
+    headers = {"fly-client-ip": "5.5.5.5"}
+    for n in range(2):
+        response = client.post(
+            "/api/push/subscribe",
+            json={"job_id": f"busy-job-{n}", "subscription": browser_subscription()},
+            headers=headers,
+        )
+        assert response.status_code == 200
+    response = client.post(
+        "/api/push/subscribe",
+        json={"job_id": "busy-job-2", "subscription": browser_subscription()},
+        headers=headers,
+    )
+    assert response.status_code == 429
+    assert push._store.take_watchers("busy-job-2") == []
+    # Another network is not held back.
+    response = client.post(
+        "/api/push/subscribe",
+        json={"job_id": "busy-job-2", "subscription": browser_subscription()},
+        headers={"fly-client-ip": "6.6.6.6"},
+    )
+    assert response.status_code == 200
