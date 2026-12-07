@@ -32,13 +32,29 @@ def grammar_too_large(error: Exception) -> bool:
     return bool(GRAMMAR_TOO_LARGE.search(str(error)))
 
 
+def _parses(text: str) -> bool:
+    try:
+        json.loads(text)
+        return True
+    except ValueError:
+        return False
+
+
 def _json_text(text: str) -> str:
-    """The JSON object in a reply, without a ```json fence or words around it."""
+    """The JSON object in a reply, without a ```json fence or words around it.
+
+    The reply as it is comes first, then the fenced block, then everything
+    from the first { to the last }. The test plan's e2e code is a whole spec
+    file, which may hold a ``` of its own: looking for the fence first would
+    cut the JSON at that inner ``` and the reply would fail to parse."""
+    candidates = [text.strip()]
     fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
     if fenced:
-        text = fenced.group(1)
+        candidates.append(fenced.group(1))
     start, end = text.find("{"), text.rfind("}")
-    return text[start : end + 1] if start != -1 and end > start else text
+    if start != -1 and end > start:
+        candidates.append(text[start : end + 1])
+    return next((c for c in candidates if _parses(c)), candidates[-1])
 
 
 def _reply_text(message) -> str:
