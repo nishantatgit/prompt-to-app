@@ -116,7 +116,10 @@ def build_graph(
     graph.add_node("load_app", make_load_app(workspaces_dir, vercel_token))
     graph.add_node("analyst", make_analyst(models.analyst))
     graph.add_node("architect", make_architect(models.architect))
-    graph.add_node("test_planner", make_test_planner(models.test_planner))
+    graph.add_node(
+        "test_planner",
+        make_test_planner(models.test_planner, max_attempts=limits.test_planner_max_attempts),
+    )
     graph.add_node("setup_workspace", make_setup_workspace(workspaces_dir))
     # pipeline: one model call writes App.jsx, then build_check, with retries
     #           routed through the graph.
