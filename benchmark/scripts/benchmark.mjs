@@ -55,17 +55,28 @@ function stamp() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
 }
 
-// Run only the tests of the apps in this run, such as "@app03|@app04".
-function runTests(apps) {
+// Run only the tests of the apps in this run, such as "@app03|@app04", and
+// return Playwright's results for them.
+//
+// The last results file is deleted first: Playwright writes it to the same
+// place every run, so a run that crashed before writing it would otherwise
+// hand back the previous app's results, and those would be counted twice.
+// With `required` false, a run that wrote nothing returns null instead of
+// throwing, so one app's failed test run does not stop a whole benchmark.
+export function runTests(apps, { dir = latest, required = true, run = spawnSync } = {}) {
   const grep = apps.map((a) => `@app${String(a.id).padStart(2, '0')}`).join('|')
+  const resultsFile = path.join(dir, 'results.json')
+  fs.rmSync(resultsFile, { force: true })
   console.log(`\nRunning tests: ${grep}\n`)
   // shell: true so "yarn" resolves to yarn.cmd on Windows. Playwright exits
   // with an error when tests fail, which is a normal result here.
-  spawnSync(`yarn playwright test --grep "${grep}"`, { cwd: root, stdio: 'inherit', shell: true })
+  run(`yarn playwright test --grep "${grep}"`, { cwd: root, stdio: 'inherit', shell: true })
 
-  const resultsFile = path.join(latest, 'results.json')
-  if (!fs.existsSync(resultsFile)) throw new Error('Playwright did not write results/latest/results.json')
-  return readJson(resultsFile)
+  if (fs.existsSync(resultsFile)) return readJson(resultsFile)
+  const message = `Playwright did not write ${path.relative(root, resultsFile)}`
+  if (required) throw new Error(message)
+  console.warn(`${message} for ${grep}: those apps have no test results this run.`)
+  return null
 }
 
 async function main() {
@@ -88,8 +99,13 @@ async function main() {
     apps = pickApps(argv)
     const suites = []
     builds = await buildAll(apps, async (app, build) => {
-      results = runTests([app])
-      suites.push(...(results.suites ?? []))
+      // Not required: the apps built so far are paid for, so a test run
+      // that crashes for one app must not throw the whole run away.
+      const appResults = runTests([app], { required: false })
+      if (appResults) {
+        results = appResults
+        suites.push(...(appResults.suites ?? []))
+      }
       try {
         if (await deleteDatabase(build.database_name)) {
           console.log(`#${app.id} ${app.slug}: deleted database ${build.database_name}`)
@@ -126,7 +142,9 @@ async function main() {
   console.log(`Saved ${path.relative(root, out)}`)
 }
 
-main().catch((error) => {
-  console.error(error.message)
-  process.exit(1)
-})
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error.message)
+    process.exit(1)
+  })
+}
