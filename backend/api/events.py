@@ -18,6 +18,12 @@ folders were cleaned.
 bad_setting is logged once when a whole-number setting such as
 FREE_TRIAL_BUILDS is blank or mistyped; "name" says which, "using" is the
 default used instead, and the value itself is never logged (see api/env.py).
+
+database_failed is logged when Vyskar's own database setup stops a build
+(agents/database.py). The visitor sees a plain message; "reason" is one of
+not_set_up, no_access_token, limit_reached, provision_failed or
+logins_failed, and "detail" holds the setting to fix or Vercel's or
+Supabase's reply, cut to 500 characters.
 """
 
 import json

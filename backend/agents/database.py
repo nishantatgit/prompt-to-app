@@ -17,35 +17,50 @@ Apps with any other storage pass through both steps unchanged.
 from pathlib import Path
 
 from agents.deploy import app_name
+from api.events import log_event
 from tools import supabase
 
 DATABASE_ENV = ".env.database"
 
-NOT_SET_UP = (
-    "This app needs a database, but Vyskar's database setup is missing: "
-    "VERCEL_TOKEN and VERCEL_SUPABASE_CONFIG_ID must both be set."
-)
+# What the person building the app reads when Vyskar's own database setup
+# fails. The databases live in Vyskar's Vercel and Supabase accounts, so
+# nothing here is theirs to fix: they hear what they can do instead, and the
+# details go to the logs as a database_failed event (see api/events.py).
+ON_DEVICE = "or ask for a version that saves its data on this device only."
 
+NOT_SET_UP = (
+    "This app needs a database, and Vyskar can't create databases right now. "
+    f"Try again later, {ON_DEVICE}"
+)
 
 LIMIT_REACHED = (
-    "This app needs a database, but the free plan's limit of active databases "
-    "is reached. Delete or pause an unused Supabase project (at "
-    "vercel.com/dashboard/stores or supabase.com/dashboard), then build again."
+    "This app needs a database, and Vyskar has no room for a new one right now. "
+    f"Try again later, {ON_DEVICE}"
 )
-
-
-def _provision_error(error: Exception) -> str:
-    text = str(error)
-    if "project limit" in text or "maximum limits for the number of active free projects" in text:
-        return LIMIT_REACHED
-    return f"Could not create the app's database: {text}"
-
 
 NO_ACCESS_TOKEN = (
-    "This app has logins, but Vyskar's login setup is missing: "
-    "SUPABASE_ACCESS_TOKEN must be set so new users can log in without "
-    "confirming their email."
+    "This app has logins, and Vyskar can't set up logins right now. "
+    "Try again later, or ask for a version without logins that saves its data "
+    "on this device only."
 )
+
+PROVISION_FAILED = (
+    "Vyskar couldn't create this app's database. Try building it again in a few minutes."
+)
+
+LOGINS_FAILED = (
+    "Vyskar couldn't set up logins for this app's database. Try building it again in a few minutes."
+)
+
+# Long provider replies are cut, like the reasons in build_finish.
+MAX_LOGGED_DETAIL = 500
+
+
+def _is_limit(error: Exception) -> bool:
+    text = str(error)
+    return (
+        "project limit" in text or "maximum limits for the number of active free projects" in text
+    )
 
 
 def needs_auth(state: dict) -> bool:
@@ -62,6 +77,18 @@ def _fail(message: str) -> dict:
     return {"database_error": message[:2000]}
 
 
+def _setup_failed(state: dict, message: str, reason: str, detail: str) -> dict:
+    """End the job with a plain message for the visitor, and log what went
+    wrong in Vyskar's setup for whoever runs it."""
+    log_event(
+        "database_failed",
+        state.get("job_id", ""),
+        reason=reason,
+        detail=detail[:MAX_LOGGED_DETAIL],
+    )
+    return _fail(message)
+
+
 def make_database(
     token: str | None,
     config_id: str | None,
@@ -74,21 +101,36 @@ def make_database(
         if not needs_database(state):
             return {}
         if not token or not config_id:
-            return _fail(NOT_SET_UP)
+            return _setup_failed(
+                state,
+                NOT_SET_UP,
+                "not_set_up",
+                "VERCEL_TOKEN and VERCEL_SUPABASE_CONFIG_ID must both be set.",
+            )
         if needs_auth(state) and not access_token:
-            return _fail(NO_ACCESS_TOKEN)
+            return _setup_failed(
+                state,
+                NO_ACCESS_TOKEN,
+                "no_access_token",
+                "SUPABASE_ACCESS_TOKEN must be set so new users can log in "
+                "without confirming their email.",
+            )
         name = app_name(state)
         try:
             # A changed app keeps its database and data; others get a new one.
             env = existing(token, name) if state.get("app_name") else None
             env = env or provision(token, name, config_id)
         except Exception as error:
-            return _fail(_provision_error(error))
+            if _is_limit(error):
+                # Free Supabase allows two active databases; trial ones are
+                # deleted after a day (api/trial.py), or delete one by hand.
+                return _setup_failed(state, LIMIT_REACHED, "limit_reached", str(error))
+            return _setup_failed(state, PROVISION_FAILED, "provision_failed", str(error))
         if needs_auth(state):
             try:
                 allow_signups(access_token, env[supabase.PUBLIC_KEYS[0]])
             except Exception as error:
-                return _fail(f"Could not set up logins for the app's database: {error}")
+                return _setup_failed(state, LOGINS_FAILED, "logins_failed", str(error))
         job_dir = Path(state["workspace_dir"])
         supabase.write_env_file(job_dir, env)
         (job_dir / DATABASE_ENV).write_text(env[supabase.MIGRATION_URL_KEY] + "\n")

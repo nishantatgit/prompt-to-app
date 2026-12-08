@@ -87,6 +87,8 @@ def test_a_failed_database_step_ends_the_job_cleanly(parts, monkeypatch):
         {"prompt": "A guestbook where visitors leave a name and message", "job_id": "26-11-13-1-abcdef1234"},
         {"recursion_limit": 50},
     )
-    assert state["database_error"].startswith("Could not create the app's database: Vercel 402")
+    from agents.database import PROVISION_FAILED
+
+    assert state["database_error"] == PROVISION_FAILED
     assert not state.get("build_ok")
     assert os.path.isdir(tmp)
