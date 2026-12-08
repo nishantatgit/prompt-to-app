@@ -5,9 +5,11 @@ after each model reply, with the reply's token counts.
 
 PRICES are US dollars per million tokens. Anthropic rates are from public
 price trackers (Nov 2026); cache reads are priced at Anthropic's usual 10% of
-input. Models not listed still have their tokens counted, with no cost.
+input. OpenAI's are from its pricing page (Dec 2026), with the 30 minute
+cache write. Models not listed still have their tokens counted, with no cost.
 """
 
+import re
 import threading
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -17,15 +19,21 @@ PRICES = {
     "claude-sonnet-5-5": (2.00, 2.50, 0.20, 10.00),
     "claude-haiku-5-5": (0.10, 0.125, 0.01, 0.50),
     "claude-opus-5-5": (4.00, 5.00, 0.40, 20.00),
+    # The default OpenAI model (DEFAULT_MODEL in api/routes.py).
+    "gpt-6.1-sol": (2.00, 2.50, 0.10, 10.00),
 }
+
+# A dated version: claude-sonnet-5-5-20260915 or gpt-6.1-sol-2026-09-30.
+_DATE = re.compile(r"-\d{4}-?\d{2}-?\d{2}")
 
 FIELDS = ("calls", "input_tokens", "cache_write_tokens", "cache_read_tokens", "output_tokens")
 
 
 def _price(model: str) -> tuple | None:
-    # Replies may name a dated version, such as claude-sonnet-5-5-20260915.
+    # Replies may name a dated version of a listed model. Only a date counts:
+    # gpt-6.1-sol-pro is another model at another price, not gpt-6.1-sol.
     for name, price in PRICES.items():
-        if model == name or model.startswith(f"{name}-"):
+        if model == name or (model.startswith(name) and _DATE.fullmatch(model[len(name) :])):
             return price
     return None
 
