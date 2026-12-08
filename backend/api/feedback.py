@@ -23,7 +23,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from api.env import env_int
+from api.env import env_int, env_secret
 from api.jobs import get_job
 from api.limits import client_ip
 from api.trial import TrialConfig
@@ -196,7 +196,7 @@ def join_waitlist(
 def read_feedback(
     authorization: str = Header(default=""), settings: Settings = Depends(get_settings)
 ):
-    token = os.getenv("ADMIN_TOKEN", "")
+    token = env_secret("ADMIN_TOKEN")
     given = authorization.removeprefix("Bearer ").strip()
     # Compared as bytes: compare_digest raises on non-ASCII text, which would
     # turn a mistyped or pasted token into a 500 instead of a 401.

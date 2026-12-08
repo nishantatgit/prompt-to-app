@@ -59,3 +59,18 @@ def test_a_typo_in_free_trial_builds_turns_the_trial_off(monkeypatch):
     config = TrialConfig.from_env()
     assert not config.enabled
     assert config.daily_cap == 50
+
+
+@pytest.mark.parametrize("raw", ["s3cret\n", "  s3cret", "s3cret\r\n", "\ts3cret "])
+def test_secrets_lose_surrounding_whitespace(monkeypatch, raw):
+    monkeypatch.setenv("VYSKAR_TEST_SECRET", raw)
+    assert env.env_secret("VYSKAR_TEST_SECRET") == "s3cret"
+
+
+@pytest.mark.parametrize("raw", [None, "", " \n"])
+def test_a_missing_or_blank_secret_is_empty(monkeypatch, raw):
+    if raw is None:
+        monkeypatch.delenv("VYSKAR_TEST_SECRET", raising=False)
+    else:
+        monkeypatch.setenv("VYSKAR_TEST_SECRET", raw)
+    assert env.env_secret("VYSKAR_TEST_SECRET") == ""

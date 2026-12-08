@@ -158,6 +158,19 @@ def test_only_the_admin_reads_feedback(client, monkeypatch):
     )
 
 
+def test_an_admin_token_set_with_a_trailing_newline_still_works(client, monkeypatch):
+    # A secret set from a file or with echo often ends in a newline.
+    monkeypatch.setenv("ADMIN_TOKEN", "admin-secret\n")
+    assert admin(client).status_code == 200
+
+
+def test_a_blank_admin_token_lets_no_one_in(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "  \n")
+    for given in ("", " ", "\n"):
+        headers = {"Authorization": f"Bearer {given}"}
+        assert client.get("/api/admin/feedback", headers=headers).status_code == 401
+
+
 def test_a_non_ascii_token_is_refused_not_a_crash(client):
     # Starlette reads header bytes as latin-1, so this arrives as "Bearer café".
     headers = {"Authorization": "Bearer café".encode("latin-1")}

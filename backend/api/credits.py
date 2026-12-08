@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.credits_store import CreditStore
-from api.env import report_bad_setting
+from api.env import env_secret, report_bad_setting
 from api.limits import HourlyCounter, client_ip
 from config import Settings, get_settings
 from tools import razorpay
@@ -98,9 +98,9 @@ class CreditConfig:
     @classmethod
     def from_env(cls) -> "CreditConfig":
         return cls(
-            key_id=os.getenv("RAZORPAY_KEY_ID", ""),
-            secret=os.getenv("RAZORPAY_KEY_SECRET", ""),
-            webhook_secret=os.getenv("RAZORPAY_WEBHOOK_SECRET", ""),
+            key_id=env_secret("RAZORPAY_KEY_ID"),
+            secret=env_secret("RAZORPAY_KEY_SECRET"),
+            webhook_secret=env_secret("RAZORPAY_WEBHOOK_SECRET"),
             packs=read_packs(os.getenv("CREDIT_PACKS")),
         )
 
