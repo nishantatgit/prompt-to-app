@@ -28,7 +28,9 @@ jobs:
 
       - name: Generate the Android project
         run: |
-          yarn install --non-interactive
+          # The release is signed with the Play upload key, so it must be
+          # built from exactly the packages in yarn.lock: fail if they differ.
+          yarn install --frozen-lockfile --non-interactive
           node generate.mjs build/project
 
       - name: Signing key
