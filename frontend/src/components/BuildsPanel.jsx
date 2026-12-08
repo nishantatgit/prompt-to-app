@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { joinWaitlist } from '../lib/api.js'
+import Confirmation from './Confirmation.jsx'
 import FeedbackForm from './FeedbackForm.jsx'
 
 // Free builds left, or, when they are used up: feedback for more, and a
@@ -65,7 +66,7 @@ export default function BuildsPanel({ trial, credits, bonusBuilds, onBonus, paid
         <div className="flex flex-col gap-2 border-t border-line pt-5">
           <p className="text-sm text-muted">Want more builds? Paid packs are coming soon.</p>
           {joined ? (
-            <p className="text-sm text-accent">You're on the list. We'll email you first.</p>
+            <Confirmation className="text-sm text-accent">You're on the list. We'll email you first.</Confirmation>
           ) : (
             <form onSubmit={join} className="flex flex-col gap-2 sm:flex-row">
               <label htmlFor="waitlist-email" className="sr-only">Email</label>

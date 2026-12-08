@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { createOrder, restoreBuilds, verifyPayment } from '../lib/api.js'
 import { pay } from '../lib/razorpay.js'
+import Confirmation from './Confirmation.jsx'
 
 const rupees = (n) => `₹${n.toLocaleString('en-IN')}`
 
@@ -82,7 +83,7 @@ export default function BuyBuilds({ credits, onBought }) {
         ))}
       </div>
       <p className="mt-3 text-xs text-dim">UPI, cards and netbanking, through Razorpay.</p>
-      {done && <p className="mt-3 text-sm text-accent">{done}</p>}
+      {done && <Confirmation className="mt-3 text-sm text-accent">{done}</Confirmation>}
       {paymentId && (
         <p className="mt-2 text-sm text-muted">
           Keep your payment ID <span className="select-all font-mono text-fg">{paymentId}</span>. It
