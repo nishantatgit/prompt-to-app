@@ -198,6 +198,24 @@ def test_buying_a_pack(client, monkeypatch):
     assert client.post("/api/credits/verify", json=proof).json()["builds_left"] == 5
 
 
+def test_razorpay_keys_set_with_trailing_newlines_still_work(client, monkeypatch):
+    # A secret set from a file or with echo often ends in a newline. Kept,
+    # it would go to the checkout in the key id and break every signature.
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_key\n")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", f" {SECRET}\r\n")
+    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", f"{WEBHOOK_SECRET}\n")
+    order, proof = buy(client, monkeypatch)
+    assert order["key_id"] == "rzp_test_key"
+    assert client.post("/api/credits/verify", json=proof).json()["builds_left"] == 5
+    config = credits.CreditConfig.from_env()
+    assert (config.secret, config.webhook_secret) == (SECRET, WEBHOOK_SECRET)
+
+
+def test_blank_razorpay_keys_mean_credits_are_off(client, monkeypatch):
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", " \n")
+    assert client.get("/api/credits").json()["enabled"] is False
+
+
 def test_packs_and_prices_come_from_settings(client, monkeypatch):
     monkeypatch.setenv("CREDIT_PACKS", json.dumps([{"id": "trial", "builds": 2, "price_inr": 99}]))
     assert client.get("/api/credits").json()["packs"] == [

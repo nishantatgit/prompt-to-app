@@ -7,6 +7,8 @@ starting, and on every request for the rest, which turned /api/trial,
 default and a "bad_setting" event is logged once, with the setting's name,
 never its value. Other settings with their own format (CREDIT_PACKS) report
 through report_bad_setting the same way.
+
+Secrets (env_secret) are read without the spaces and line breaks around them.
 """
 
 import os
@@ -40,3 +42,12 @@ def env_int(name: str, default: int, minimum: int = 0) -> int:
         report_bad_setting(name, raw, problem="below_minimum", minimum=minimum, using=default)
         return default
     return value
+
+
+def env_secret(name: str) -> str:
+    """A secret setting without spaces or line breaks around it, or "" when
+    unset. A secret set from a file or with echo often ends in a newline,
+    and kept as is it never matches: every admin token is refused, and every
+    Razorpay call and payment signature fails, so bought builds are never
+    added. A secret that is only whitespace counts as unset."""
+    return (os.getenv(name) or "").strip()
