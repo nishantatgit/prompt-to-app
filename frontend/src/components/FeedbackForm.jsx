@@ -1,5 +1,7 @@
+
 import { useState } from 'react'
 import { sendFeedback } from '../lib/api.js'
+import Confirmation from './Confirmation.jsx'
 
 const BONUS_MIN = 20 // characters, as the server counts them
 
@@ -39,11 +41,11 @@ export default function FeedbackForm({ jobId, bonus = 0, withRating = true, with
 
   if (sent) {
     return (
-      <p className="text-sm text-accent">
+      <Confirmation className="text-sm text-accent">
         {sent.bonus_builds
           ? `Thank you! You've got ${sent.bonus_builds} more free builds.`
           : 'Thank you! This goes straight to the person building Vyskar.'}
-      </p>
+      </Confirmation>
     )
   }
 
