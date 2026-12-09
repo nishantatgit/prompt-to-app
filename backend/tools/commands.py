@@ -52,6 +52,12 @@ def run_command(
             cwd=cwd,
             capture_output=True,
             text=True,
+            # A tool can print bytes that are not UTF-8 (a binary file in an
+            # error, a stray Latin-1 name). Strict decoding raised
+            # UnicodeDecodeError, which stopped the build with a traceback
+            # instead of giving the builder the log to fix.
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             env=safe_env(env),
         )
