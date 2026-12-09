@@ -216,7 +216,7 @@ export default function VoiceComposer({
               <circle cx="96" cy="96" r="86" fill="none" stroke="currentColor" strokeWidth="4" className="text-line" />
               <circle
                 cx="96" cy="96" r="86" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round"
-                className={progress > 0.83 ? 'text-amber-300' : 'text-accent'}
+                className={progress > 0.83 ? 'text-warn' : 'text-accent'}
                 strokeDasharray={RING}
                 strokeDashoffset={RING * (1 - progress)}
                 style={{ transition: 'stroke-dashoffset 250ms linear' }}
