@@ -8,10 +8,15 @@ export const PROVIDERS = [
 const EMPTY = { provider: 'anthropic', apiKey: '' }
 
 // The key lives only in this browser. It is sent with each build and never stored on the server.
+// A damaged or hand-edited entry falls back field by field: an unknown provider would leave the
+// Provider list showing nothing, and a key that is not text would crash Save on .trim().
 export function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
-    return saved ? { ...EMPTY, ...saved } : EMPTY
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return EMPTY
+    const provider = PROVIDERS.some((p) => p.id === saved.provider) ? saved.provider : EMPTY.provider
+    const apiKey = typeof saved.apiKey === 'string' ? saved.apiKey : EMPTY.apiKey
+    return { provider, apiKey }
   } catch {
     return EMPTY
   }
