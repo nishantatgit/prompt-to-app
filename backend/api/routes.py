@@ -92,9 +92,19 @@ NOT_CHANGEABLE = (
 )
 
 
+def env_token(name: str) -> str | None:
+    """A token setting without spaces or line breaks around it, or None when
+    unset or blank. A secret set from a file or with echo often ends in a
+    newline, and sent as is in an Authorization header it fails every call:
+    httpx refuses the header, so every deploy, database and app change stops
+    with an error that never names the token."""
+    value = (os.getenv(name) or "").strip()
+    return value or None
+
+
 def check_edit_key(app: str, key: SecretStr | None, read=get_project_env) -> None:
     """Allow a change only with the app's own edit key."""
-    token = os.environ.get("VERCEL_TOKEN")
+    token = env_token("VERCEL_TOKEN")
     if not token:
         raise HTTPException(status_code=503, detail=CANNOT_CHANGE)
     try:
@@ -209,7 +219,7 @@ def visitor_id(request: Request) -> str:
 
 
 def _sweep_trial_databases(ledger: TrialLedger) -> None:
-    token = os.environ.get("VERCEL_TOKEN")
+    token = env_token("VERCEL_TOKEN")
     if token:
         sweep_databases(ledger, lambda name: delete_database(token, name))
 
@@ -311,10 +321,10 @@ def build(
         models,
         limits,
         settings.workspaces_dir,
-        vercel_token=os.environ.get("VERCEL_TOKEN"),
+        vercel_token=env_token("VERCEL_TOKEN"),
         builder_mode=settings.builder_mode,
-        supabase_config_id=os.environ.get("VERCEL_SUPABASE_CONFIG_ID"),
-        supabase_access_token=os.environ.get("SUPABASE_ACCESS_TOKEN"),
+        supabase_config_id=env_token("VERCEL_SUPABASE_CONFIG_ID"),
+        supabase_access_token=env_token("SUPABASE_ACCESS_TOKEN"),
         screenshots_dir=screenshots_dir(settings),
     )
     job_id = new_job_id()
