@@ -222,22 +222,49 @@ def verify_payment(
     }
 
 
+# Razorpay's Standard Checkout guide asks for both payment.captured and
+# order.paid. Either one carries the payment, and a payment is counted once,
+# so subscribing to one or both adds the builds once.
+PAID_EVENTS = {"payment.captured", "order.paid"}
+
+
+def _paid_payment(event) -> dict | None:
+    """The captured payment a webhook event reports, or None."""
+    if not isinstance(event, dict) or event.get("event") not in PAID_EVENTS:
+        return None
+    payload = event.get("payload")
+    payment = payload.get("payment") if isinstance(payload, dict) else None
+    entity = payment.get("entity") if isinstance(payment, dict) else None
+    if not isinstance(entity, dict) or not isinstance(entity.get("id"), str):
+        return None
+    if entity.get("status", "captured") != "captured":
+        return None
+    return entity
+
+
 @router.post("/razorpay/webhook")
 async def razorpay_webhook(request: Request, settings: Settings = Depends(get_settings)):
-    """Adds credits even when the browser closed before verifying."""
+    """Adds credits even when the browser closed before verifying.
+
+    A signed event Vyskar has no use for still gets a 200: Razorpay sends a
+    failed delivery again and again, and nothing in it would change."""
     config = CreditConfig.from_env()
     body = await request.body()
     if not config.webhook_secret or not razorpay.webhook_matches(
         body, request.headers.get("x-razorpay-signature", ""), config.webhook_secret
     ):
         raise HTTPException(status_code=400, detail="bad signature")
-    event = json.loads(body)
-    if event.get("event") == "payment.captured":
-        payment = event["payload"]["payment"]["entity"]
+    try:
+        event = json.loads(body)
+    except ValueError:
+        return {"ok": True}
+    payment = _paid_payment(event)
+    order_id = payment.get("order_id") if payment else None
+    if isinstance(order_id, str) and order_id:
         store = credit_store(settings)
-        order = store.order(payment.get("order_id", ""))
+        order = store.order(order_id)
         if order and payment.get("amount") == order["amount"]:
-            store.record_payment(payment["id"], payment["order_id"])
+            store.record_payment(payment["id"], order_id)
     return {"ok": True}
 
 

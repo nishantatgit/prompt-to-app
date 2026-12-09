@@ -243,6 +243,61 @@ def test_the_webhook_adds_credits_when_the_browser_closed(client, monkeypatch):
     assert client.get("/api/credits").json()["builds_left"] == 5
 
 
+def post_webhook(client, event):
+    body = event if isinstance(event, bytes) else json.dumps(event).encode()
+    signature = hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    return client.post(
+        "/api/razorpay/webhook", content=body, headers={"X-Razorpay-Signature": signature}
+    )
+
+
+def paid_event(name, **payment):
+    entity = {"id": "pay_1", "order_id": "order_1", "amount": 49900, "status": "captured"}
+    entity.update(payment)
+    event = {"event": name, "payload": {"payment": {"entity": entity}}}
+    if name == "order.paid":
+        event["payload"]["order"] = {"entity": {"id": "order_1", "status": "paid"}}
+    return event
+
+
+def test_the_order_paid_webhook_adds_credits(client, monkeypatch):
+    buy(client, monkeypatch)
+    assert post_webhook(client, paid_event("order.paid")).status_code == 200
+    assert client.get("/api/credits").json()["builds_left"] == 5
+
+
+def test_both_paid_webhooks_for_one_payment_add_its_builds_once(client, monkeypatch):
+    buy(client, monkeypatch)
+    post_webhook(client, paid_event("payment.captured"))
+    post_webhook(client, paid_event("order.paid"))
+    assert client.get("/api/credits").json()["builds_left"] == 5
+
+
+def test_a_webhook_for_another_amount_or_an_uncaptured_payment_adds_nothing(client, monkeypatch):
+    buy(client, monkeypatch)
+    post_webhook(client, paid_event("order.paid", amount=100))
+    post_webhook(client, paid_event("order.paid", id="pay_2", status="authorized"))
+    assert client.get("/api/credits").json()["builds_left"] == 0
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        b"not json",
+        b"[]",
+        {"event": "payment.captured"},
+        {"event": "order.paid", "payload": {"payment": None}},
+        {"event": "payment.captured", "payload": {"payment": {"entity": {"id": "pay_1"}}}},
+        paid_event("payment.captured", order_id=None),
+        paid_event("payment.failed", status="failed"),
+    ],
+)
+def test_a_signed_webhook_vyskar_cannot_use_is_still_accepted(client, monkeypatch, event):
+    buy(client, monkeypatch)
+    assert post_webhook(client, event).status_code == 200
+    assert client.get("/api/credits").json()["builds_left"] == 0
+
+
 def test_a_paid_build_runs_on_vyskars_key_and_spends_one_credit(client, monkeypatch):
     _, proof = buy(client, monkeypatch)
     client.post("/api/credits/verify", json=proof)
