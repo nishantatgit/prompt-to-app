@@ -18,6 +18,11 @@ folders were cleaned.
 bad_setting is logged once when a whole-number setting such as
 FREE_TRIAL_BUILDS is blank or mistyped; "name" says which, "using" is the
 default used instead, and the value itself is never logged (see api/env.py).
+
+hook_failed is logged when something run after a build fails, such as the
+push notification or the workspace cleanup (see _call_hooks in api/jobs.py);
+"hook" names it, "error" is the exception's type and "detail" its message,
+cut to 300 characters. The build itself is not affected.
 """
 
 import json

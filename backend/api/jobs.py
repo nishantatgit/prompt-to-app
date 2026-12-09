@@ -282,17 +282,27 @@ def _run(graph, job_id: str, prompt: str, recursion_limit: int, extra: dict | No
             _log_finish(job)
             _log_usage(job)
         if job and job.get("trial"):
-            for hook in TRIAL_FINISHED_HOOKS:
-                try:
-                    hook(job)
-                except Exception:
-                    pass
+            _call_hooks(TRIAL_FINISHED_HOOKS, job)
         if job:
-            for hook in JOB_FINISHED_HOOKS:
-                try:
-                    hook(job)
-                except Exception:
-                    pass
+            _call_hooks(JOB_FINISHED_HOOKS, job)
+
+
+def _call_hooks(hooks: list, job: dict) -> None:
+    """Run each hook, so one failing never stops the others or the build.
+    A failure is logged as a hook_failed event: without it, a push that was
+    never sent, a free build's database never set for deletion, or
+    workspaces left filling the volume would leave no trace in the logs."""
+    for hook in hooks:
+        try:
+            hook(job)
+        except Exception as error:
+            log_event(
+                "hook_failed",
+                job["job_id"],
+                hook=getattr(hook, "__qualname__", type(hook).__name__),
+                error=type(error).__name__,
+                detail=str(error)[:MAX_LOGGED_REASON],
+            )
 
 
 def _run_graph(
