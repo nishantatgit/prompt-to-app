@@ -21,6 +21,22 @@ describe('loadApps', () => {
     expect(loadApps()).toEqual([])
   })
 
+  it('skips entries that are not apps, keeping the good ones', () => {
+    const good = { name: 'todo', url: 'https://todo.vercel.app', editKey: 'k1', prompt: 'p', updatedAt: 1 }
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([null, 'todo', 7, [], { url: 'u' }, { name: '', url: 'u' }, { name: { a: 1 }, url: 'u' }, { name: 'x' }, good]),
+    )
+    expect(loadApps()).toEqual([good])
+  })
+
+  it('remembers a new app over a damaged list instead of throwing', () => {
+    localStorage.setItem(KEY, JSON.stringify([null, { name: 'old', url: 'u0' }]))
+    const apps = rememberApp({ name: 'todo', url: 'u1', editKey: 'k1', prompt: 'p' })
+    expect(apps.map((app) => app.name)).toEqual(['todo', 'old'])
+    expect(forgetApp('old').map((app) => app.name)).toEqual(['todo'])
+  })
+
   it('is empty when storage throws', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked')

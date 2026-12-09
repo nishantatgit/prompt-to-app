@@ -3,10 +3,24 @@
 const KEY = 'vyskar.apps'
 const MAX_APPS = 50
 
+// A saved entry the list can show: an object with a text name and link.
+// Anything else (an edit by hand, a half written save) is skipped, because
+// one bad entry would otherwise stop the whole page from loading, on every
+// visit, since the list is read when Vyskar starts.
+function isApp(app) {
+  return (
+    app !== null &&
+    typeof app === 'object' &&
+    typeof app.name === 'string' &&
+    app.name !== '' &&
+    typeof app.url === 'string'
+  )
+}
+
 export function loadApps() {
   try {
     const apps = JSON.parse(localStorage.getItem(KEY) || '[]')
-    return Array.isArray(apps) ? apps : []
+    return Array.isArray(apps) ? apps.filter(isApp) : []
   } catch {
     return []
   }
