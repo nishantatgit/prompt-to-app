@@ -18,6 +18,7 @@ from api.voice import router as voice_router  # noqa: E402
 from api.credits import router as credits_router  # noqa: E402
 from api.feedback import router as feedback_router  # noqa: E402
 from api.push import router as push_router  # noqa: E402
+from api.env import cors_origins  # noqa: E402
 
 app = FastAPI()
 app.include_router(router)
@@ -28,7 +29,7 @@ app.include_router(push_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(","),
+    allow_origins=cors_origins(),
     allow_methods=["GET", "POST"],
     # Authorization: the admin page at app.vyskar.com/admin sends ADMIN_TOKEN.
     allow_headers=["Content-Type", "X-Vyskar-Visitor", "Authorization"],
