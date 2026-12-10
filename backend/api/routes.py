@@ -422,6 +422,13 @@ class ClarifyRequest(BaseModel):
 CLARIFY_PER_HOUR = 30
 _clarify_hits = HourlyCounter()
 
+# The browser waits 8 seconds for questions, then builds without them
+# (getQuestions in frontend/src/lib/api.js). The model call gets the same
+# time and no retries: an answer after that reaches no one, yet would still
+# be paid for, on Vyskar's own key for free and bought builds, and would hold
+# a server thread for up to 10 minutes per try.
+CLARIFY_TIMEOUT_SECONDS = 8
+
 
 def _clarify_allowed(ip: str) -> bool:
     return _clarify_hits.allow(ip, CLARIFY_PER_HOUR)
@@ -456,4 +463,5 @@ def clarify(req: ClarifyRequest, request: Request, settings: Settings = Depends(
         model = settings.guard_model
     else:
         model = DEFAULT_MODEL[provider]
-    return {"questions": clarifier.ask(create_llm(provider, model, key), req.prompt)}
+    llm = create_llm(provider, model, key, timeout=CLARIFY_TIMEOUT_SECONDS, max_retries=0)
+    return {"questions": clarifier.ask(llm, req.prompt)}
