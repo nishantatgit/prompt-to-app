@@ -26,6 +26,13 @@ const CHANGE_EXAMPLES = [
   'show the total at the bottom',
 ]
 
+// When the build counts can't be read as the page opens: ask again after
+// 5 seconds, then wait twice as long each time, up to a minute. Coming back
+// online asks at once.
+const RETRY_MS = 5000
+const MAX_RETRY_MS = 60000
+const AWAY_NOTE = "Can't reach Vyskar right now. Trying again..."
+
 // Google Play's billing rules: inside the Android app nothing can be bought,
 // though builds bought on the web still work there.
 function loadCredits() {
@@ -72,21 +79,65 @@ export default function App() {
   const freeBuild = !apiKey && !paidBuild && !freePaused && trial.builds_left > 0
   const refreshTrial = () => getTrial().then(setTrial).catch(() => {})
 
+  // Why the free and bought build counts could not be read yet, such as no
+  // signal or Vyskar restarting after a deploy. While set, the page doesn't
+  // know whether a build is free, so it says so and keeps asking.
+  const [away, setAway] = useState('')
+  const loadCounts = useRef(() => {})
+
   useEffect(() => {
     let stopped = false
-    Promise.all([
-      getTrial().catch(() => ({ enabled: false, builds_left: 0 })),
-      loadCredits().catch(() => ({ enabled: false, builds_left: 0, packs: [] })),
-    ]).then(([nextTrial, nextCredits]) => {
-      if (stopped) return
-      setTrial(nextTrial)
-      setCredits(nextCredits)
-      const canBuild = (nextTrial.builds_left > 0 && !nextTrial.paused) || nextCredits.builds_left > 0
-      const savedKey = nextTrial.own_keys !== false && loadSettings().apiKey
-      if (!savedKey && !canBuild) setShowSettings(true)
-    })
+    let loading = false
+    let first = true
+    let timer
+    let wait = RETRY_MS
+    let wasAway = ''
+
+    function load() {
+      if (stopped || loading) return
+      loading = true
+      clearTimeout(timer)
+      Promise.allSettled([getTrial(), loadCredits()]).then(([t, c]) => {
+        loading = false
+        if (stopped) return
+        // Not reached: try again rather than tell the visitor they need
+        // their own AI key, which is often not true.
+        const down = [t, c].find((r) => r.status === 'rejected' && r.reason?.unreachable)
+        if (down) {
+          wasAway = down.reason.message
+          setAway(wasAway)
+          timer = setTimeout(load, wait)
+          wait = Math.min(wait * 2, MAX_RETRY_MS)
+          first = false
+          return
+        }
+        setAway('')
+        // A Build tap while away showed why; that's no longer true.
+        const said = wasAway
+        if (said) setError((e) => (e === said ? '' : e))
+        wasAway = ''
+        wait = RETRY_MS
+        const nextTrial = t.status === 'fulfilled' ? t.value : { enabled: false, builds_left: 0 }
+        const nextCredits = c.status === 'fulfilled' ? c.value : { enabled: false, builds_left: 0, packs: [] }
+        setTrial(nextTrial)
+        setCredits(nextCredits)
+        // Only as the page opens: popping up later could land mid-sentence.
+        // A Build tap without a way to build still opens it.
+        if (!first) return
+        first = false
+        const canBuild = (nextTrial.builds_left > 0 && !nextTrial.paused) || nextCredits.builds_left > 0
+        const savedKey = nextTrial.own_keys !== false && loadSettings().apiKey
+        if (!savedKey && !canBuild) setShowSettings(true)
+      })
+    }
+
+    loadCounts.current = load
+    load()
+    window.addEventListener('online', load)
     return () => {
       stopped = true
+      clearTimeout(timer)
+      window.removeEventListener('online', load)
     }
   }, [])
 
@@ -99,6 +150,12 @@ export default function App() {
   async function handleBuild() {
     if (!canBuild) return
     if (!apiKey && !freeBuild && !paidBuild) {
+      if (away) {
+        // Not "add your key": the counts just haven't arrived. Ask again now.
+        setError(away)
+        loadCounts.current()
+        return
+      }
       setShowSettings(true)
       return
     }
@@ -157,7 +214,9 @@ export default function App() {
     requestAnimationFrame(() => promptBox.current?.focus())
   }
 
-  const buildNote = paidBuild
+  const buildNote = away && !apiKey
+    ? AWAY_NOTE
+    : paidBuild
     ? `Uses 1 of your ${credits.builds_left} builds.`
     : freePaused
     ? pausedNote(ownKeys)
