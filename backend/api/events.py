@@ -15,6 +15,10 @@ workspaces_cleaned is logged after a build when the packages and outputs of
 finished builds were deleted from WORKSPACES_DIR; "count" is how many job
 folders were cleaned.
 
+server_error is logged when a request hits an unexpected error (a 500);
+its job_id is empty, and "method", "path" and "error" (the exception's type)
+say where. The traceback follows on stderr (see api/server_errors.py).
+
 bad_setting is logged once when a whole-number setting such as
 FREE_TRIAL_BUILDS is blank or mistyped; "name" says which, "using" is the
 default used instead, and the value itself is never logged (see api/env.py).
