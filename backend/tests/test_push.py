@@ -143,6 +143,47 @@ def test_a_gone_subscription_is_forgotten_and_others_still_sent(tmp_path):
     assert store.count() == 2  # the 410 one is gone, the timed out one stays
 
 
+def logged(out):
+    return [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+
+
+def test_a_failed_push_is_logged_without_its_endpoint(tmp_path, capsys):
+    store = PushStore(tmp_path / "push.db")
+    for n in (1, 2, 3):
+        sub = subscription(n)
+        store.watch("job-1", sub["endpoint"], **sub["keys"])
+    send = Recorder(fail={"https://push.example/1": 403, "https://push.example/2": "boom"})
+
+    assert push_job_finished(finished(), store, ON, send) == 1
+    out = capsys.readouterr().out
+    failed = [e for e in logged(out) if e["event"] == "push_failed"]
+    assert sorted((e["status"] or 0, e["error"]) for e in failed) == [
+        (0, "RuntimeError"),
+        (403, "Error"),
+    ]
+    assert all(e["job_id"] == "job-1" for e in failed)
+    assert all(e["service"] == "push.example" for e in failed)
+    assert not any(e["forgotten"] for e in failed)
+    assert "push.example/1" not in out and "push.example/2" not in out
+    assert store.count() == 3  # a refused push is not a gone subscription
+
+
+def test_a_gone_subscription_is_logged_as_forgotten(tmp_path, capsys):
+    store = PushStore(tmp_path / "push.db")
+    store.watch("job-1", "https://push.example/1", "p", "a")
+    push_job_finished(finished(), store, ON, Recorder(fail={"https://push.example/1": 410}))
+
+    [event] = [e for e in logged(capsys.readouterr().out) if e["event"] == "push_failed"]
+    assert event["status"] == 410 and event["forgotten"] is True
+
+
+def test_a_delivered_push_logs_nothing(tmp_path, capsys):
+    store = PushStore(tmp_path / "push.db")
+    store.watch("job-1", "https://push.example/1", "p", "a")
+    assert push_job_finished(finished(), store, ON, Recorder()) == 1
+    assert not any(e["event"] == "push_failed" for e in logged(capsys.readouterr().out))
+
+
 def test_nothing_is_sent_when_push_is_off(tmp_path):
     store = PushStore(tmp_path / "push.db")
     store.watch("job-1", "https://push.example/1", "p", "a")

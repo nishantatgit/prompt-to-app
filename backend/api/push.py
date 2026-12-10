@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from api.events import log_event
 from api.jobs import FINISHED_STATUSES, JOB_FINISHED_HOOKS, get_job
 from config import Settings, get_settings
 from tools.gate import percent_text
@@ -210,10 +211,21 @@ def push_job_finished(job: dict, store: PushStore, config: PushConfig, send=_sen
             sent += 1
         except Exception as error:
             status = getattr(getattr(error, "response", None), "status_code", None)
-            if status in GONE:
+            gone = status in GONE
+            if gone:
                 store.forget(subscription["endpoint"])
-            # Anything else, such as a push service timing out: a missed
-            # notification is not worth more than that.
+            # Anything else, such as a push service timing out, is a missed
+            # notification and is not retried. It is still logged: a wrong
+            # VAPID key pair makes every push fail with 401 or 403, and
+            # without this line nothing would show it.
+            log_event(
+                "push_failed",
+                job["job_id"],
+                service=urlsplit(subscription["endpoint"]).hostname or "",
+                status=status,
+                error=type(error).__name__,
+                forgotten=gone,
+            )
     return sent
 
 
