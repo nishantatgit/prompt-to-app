@@ -9,11 +9,15 @@ function loadCheckout() {
     new Promise((resolve, reject) => {
       const script = document.createElement('script')
       script.src = SCRIPT
-      script.onload = resolve
-      script.onerror = () => {
+      const fail = () => {
         loading = null
+        script.remove()
         reject(new Error("Couldn't open the payment window. Check your connection."))
       }
+      // A blocker or a captive portal can answer the request with something
+      // that loads but is not Razorpay's script, so check it arrived.
+      script.onload = () => (window.Razorpay ? resolve() : fail())
+      script.onerror = fail
       document.head.appendChild(script)
     })
   return loading
