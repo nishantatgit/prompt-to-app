@@ -116,6 +116,45 @@ def test_an_authorized_payment_is_captured(monkeypatch):
     assert calls[-1] == ("POST", f"{razorpay.API}/payments/pay_1/capture")
 
 
+def capture_refused(monkeypatch, status_after):
+    """The first look says authorized, the capture is refused with a 400,
+    and a second look says status_after."""
+    looks = iter(["authorized", status_after])
+    calls = []
+
+    def get(url, **kw):
+        calls.append(("GET", url))
+        body = {"id": "pay_1", "order_id": "order_1", "amount": 49900, "status": next(looks)}
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    def post(url, **kw):
+        calls.append(("POST", url))
+        error = {
+            "error": {
+                "code": "BAD_REQUEST_ERROR",
+                "description": "This payment has already been captured",
+            }
+        }
+        return httpx.Response(400, json=error, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(razorpay.httpx, "get", get)
+    monkeypatch.setattr(razorpay.httpx, "post", post)
+    return calls
+
+
+def test_a_payment_captured_by_razorpay_meanwhile_is_settled(monkeypatch):
+    calls = capture_refused(monkeypatch, status_after="captured")
+    payment = razorpay.settle_payment("k", SECRET, "pay_1", "order_1", 49900)
+    assert payment["status"] == "captured"
+    assert [method for method, _ in calls] == ["GET", "POST", "GET"]
+
+
+def test_a_refused_capture_of_a_still_authorized_payment_is_an_error(monkeypatch):
+    capture_refused(monkeypatch, status_after="authorized")
+    with pytest.raises(httpx.HTTPStatusError):
+        razorpay.settle_payment("k", SECRET, "pay_1", "order_1", 49900)
+
+
 def test_a_payment_for_another_order_or_amount_is_refused(monkeypatch):
     fake_razorpay(monkeypatch, amount=100)
     with pytest.raises(razorpay.PaymentError):
@@ -196,6 +235,14 @@ def test_buying_a_pack(client, monkeypatch):
     assert client.post("/api/credits/verify", json=proof).json()["builds_left"] == 5
     # Reporting the same payment again adds nothing.
     assert client.post("/api/credits/verify", json=proof).json()["builds_left"] == 5
+
+
+def test_builds_arrive_when_razorpay_captured_the_payment_first(client, monkeypatch):
+    _, proof = buy(client, monkeypatch)
+    capture_refused(monkeypatch, status_after="captured")
+    response = client.post("/api/credits/verify", json=proof)
+    assert response.status_code == 200
+    assert response.json()["builds_left"] == 5
 
 
 def test_packs_and_prices_come_from_settings(client, monkeypatch):
