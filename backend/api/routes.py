@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from agents import clarifier
 from agents.graph import AgentLimits, AgentModels, build_graph
-from agents.keys import KeyRejected, check_key
+from agents.keys import PROVIDER_NAMES, KeyRejected, check_key
 from agents.llm import create_llm
 from agents.stub_llm import make_stub_models, stub_mode
 from agents.usage import UsageMeter
@@ -127,6 +127,14 @@ NO_KEY = "An API key is required."
 TRIAL_USED_UP = "You have used your free builds. Add your own AI key to keep building."
 TRIAL_PAUSED = "Free builds are paused right now. Add your own AI key to build."
 OWN_KEYS_OFF = "Vyskar builds on its own AI now, no key needed."
+
+
+def no_server_key(provider: str) -> str:
+    """Why a build can't run on the server's keys (ALLOW_SERVER_KEYS=true)
+    when the server has no key for the provider asked for."""
+    name = PROVIDER_NAMES.get(provider, provider)
+    env = f"{provider.upper()}_API_KEY"
+    return f"Vyskar has no {name} key on the server. Set {env}, or build with your own key."
 
 
 def own_keys_allowed() -> bool:
@@ -252,7 +260,11 @@ def build(
     elif req.api_key:
         key = req.api_key.get_secret_value()
     elif os.environ.get("ALLOW_SERVER_KEYS") == "true":
-        key = settings.api_key_for(req.provider)
+        try:
+            key = settings.api_key_for(req.provider)
+        except ValueError:
+            # Not a crash: the server just has no key for the provider asked for.
+            raise HTTPException(status_code=503, detail=no_server_key(req.provider)) from None
     elif credits.enabled and credit_store(settings).balance(visitor_id(request)) > 0:
         # Bought builds run on Vyskar's own key, like free ones.
         try:

@@ -296,3 +296,23 @@ def test_no_bonus_offer_without_a_visitor_id(client, monkeypatch):
     )
     assert reply.status_code == 200
     assert reply.json()["bonus_builds"] == 0
+
+
+def test_server_keys_without_a_key_for_the_provider_say_so(client, monkeypatch):
+    # ALLOW_SERVER_KEYS=true builds on the server's own key for the provider
+    # asked for. Without one, that used to be an unhandled ValueError: a 500.
+    monkeypatch.setenv("ALLOW_SERVER_KEYS", "true")
+    client.settings.server_key = None
+    response = build(client, provider="openai")
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Vyskar has no OpenAI key on the server. Set OPENAI_API_KEY, or build with your own key."
+    )
+    assert client.started == []
+
+
+def test_server_keys_with_a_key_build_on_it(client, monkeypatch):
+    monkeypatch.setenv("ALLOW_SERVER_KEYS", "true")
+    response = build(client, provider="anthropic")
+    assert response.status_code == 202
+    assert client.started == [("anthropic", "sk-ant-vyskar")]
