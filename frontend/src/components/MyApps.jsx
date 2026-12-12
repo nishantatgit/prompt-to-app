@@ -2,7 +2,10 @@ import { useState } from 'react'
 
 const SHOWN = 4
 
+// How long ago an app was built or changed. Empty when the saved entry has no
+// usable time (one saved by hand, or damaged), which before showed "NaN d ago".
 function ago(time) {
+  if (typeof time !== 'number' || !Number.isFinite(time)) return ''
   const minutes = Math.round((Date.now() - time) / 60000)
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${minutes} min ago`
@@ -28,8 +31,7 @@ export default function MyApps({ apps, onChange, disabled }) {
             <a href={app.url} target="_blank" rel="noreferrer" className="flex min-h-11 min-w-0 flex-1 flex-col justify-center py-1">
               <span className="block truncate font-mono text-sm text-accent">{app.name}</span>
               <span className="block truncate text-xs text-dim">
-                {app.prompt ? `${app.prompt} · ` : ''}
-                {ago(app.updatedAt)}
+                {[app.prompt, ago(app.updatedAt)].filter(Boolean).join(' · ')}
               </span>
             </a>
             {app.editKey && (
