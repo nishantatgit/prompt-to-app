@@ -75,3 +75,21 @@ describe('JobView cancelled', () => {
     expect(screen.queryByText(/given back/)).toBeNull()
   })
 })
+
+describe('JobView confidence', () => {
+  const SUCCEEDED = { ...RUNNING, status: 'succeeded', deploy_url: 'https://todo.vercel.app', app_name: 'todo' }
+
+  it('shows a high confidence in the brand green', async () => {
+    getJob.mockResolvedValue({ ...SUCCEEDED, confidence: 100, test_summary: 'Tests passed: 5/5' })
+    render(<JobView jobId="abc" />)
+    const line = await screen.findByText(/Confidence 100%/)
+    expect(line.className).toContain('text-accent')
+  })
+
+  it('shows a lower confidence in the theme amber', async () => {
+    getJob.mockResolvedValue({ ...SUCCEEDED, confidence: 60, test_summary: 'Tests passed: 3/5' })
+    render(<JobView jobId="abc" />)
+    const line = await screen.findByText(/Confidence 60%/)
+    expect(line.className).toContain('text-warn')
+  })
+})

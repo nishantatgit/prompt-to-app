@@ -251,7 +251,7 @@ export default function JobView({ jobId, onDone, onChange, feedbackBonus = 0, on
             </p>
           )}
           {job.confidence != null && (
-            <p className={`font-mono text-sm ${job.confidence >= 95 ? 'text-green-400' : 'text-amber-400'}`}>
+            <p className={`font-mono text-sm ${job.confidence >= 95 ? 'text-accent' : 'text-warn'}`}>
                 Confidence {job.confidence}% ({job.test_summary?.split('\n')[0]})
             </p>
         )}
