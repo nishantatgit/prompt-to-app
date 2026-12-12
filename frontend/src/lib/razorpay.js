@@ -20,9 +20,16 @@ function loadCheckout() {
 }
 
 // Resolves with Razorpay's proof of payment, or null if the window was closed.
+//
+// A failed attempt does not end the payment: Razorpay keeps its window open
+// so the buyer can try again, say with another card or UPI app. So a failure
+// is only remembered, and reported if the window is then closed without a
+// payment. Settling on the first failure would drop the proof of a retry
+// that went through, and the bought builds would never be added.
 export async function pay({ keyId, orderId, amount, description }) {
   await loadCheckout()
   return new Promise((resolve, reject) => {
+    let failure = null
     const checkout = new window.Razorpay({
       key: keyId,
       order_id: orderId,
@@ -32,11 +39,11 @@ export async function pay({ keyId, orderId, amount, description }) {
       description,
       theme: { color: '#4A0E5C' },
       handler: (proof) => resolve(proof),
-      modal: { ondismiss: () => resolve(null) },
+      modal: { ondismiss: () => (failure ? reject(failure) : resolve(null)) },
     })
-    checkout.on('payment.failed', (event) =>
-      reject(new Error(event?.error?.description || 'The payment did not go through.')),
-    )
+    checkout.on('payment.failed', (event) => {
+      failure = new Error(event?.error?.description || 'The payment did not go through.')
+    })
     checkout.open()
   })
 }
