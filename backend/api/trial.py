@@ -5,6 +5,8 @@ Off unless FREE_TRIAL_BUILDS is above 0. Then:
   random visitor id, and an IP address gets three times that, since offices
   and colleges share one
 - all trial builds together stop at FREE_TRIAL_DAILY_CAP a day (UTC)
+- feedback earns a person bonus builds once, and an IP address at most three
+  such bonuses a day (UTC), so made-up visitor ids can't get around its limit
 - databases of trial apps are deleted after TRIAL_DATABASE_HOURS, because
   the free Supabase plan allows only two
 
@@ -22,6 +24,11 @@ from pathlib import Path
 from api.env import env_int
 
 IP_MULTIPLIER = 3
+# Feedback bonuses one network address may earn per UTC day: three people's
+# worth, like its free builds. A visitor id is just a header, so without this
+# one address could make up new ids and earn bonus builds past its IP limit
+# until the daily cap ran out.
+BONUS_GRANTS_PER_IP_PER_DAY = IP_MULTIPLIER
 TRIAL_DATABASE_HOURS = 24
 
 
@@ -64,6 +71,11 @@ class TrialLedger:
         data.setdefault("days", {})
         data.setdefault("databases", [])
         data.setdefault("bonus", {})  # visitor: extra builds, earned once by feedback
+        # Bonuses granted per IP today, so only one day of addresses is kept.
+        if not isinstance(data.get("bonus_ips"), dict):
+            data["bonus_ips"] = {}
+        data["bonus_ips"].setdefault("day", "")
+        data["bonus_ips"].setdefault("counts", {})
         return data
 
     def _save(self) -> None:
@@ -118,13 +130,39 @@ class TrialLedger:
         with self._lock:
             return visitor in self._data["bonus"]
 
-    def grant_bonus(self, visitor: str, builds: int) -> bool:
-        """Extra free builds, once per visitor. False when already given."""
+    def _bonus_grants_today(self, ip: str, now: float) -> int:
+        """Bonuses this IP earned today, for a caller that holds the lock."""
+        table = self._data["bonus_ips"]
+        if table["day"] != _today(now):
+            return 0
+        return table["counts"].get(ip, 0)
+
+    def bonus_available(self, visitor: str, ip: str, now: float | None = None) -> bool:
+        """Whether feedback would earn this visitor a bonus now."""
+        if not visitor:
+            return False
+        now = time.time() if now is None else now
+        with self._lock:
+            return (
+                visitor not in self._data["bonus"]
+                and self._bonus_grants_today(ip, now) < BONUS_GRANTS_PER_IP_PER_DAY
+            )
+
+    def grant_bonus(self, visitor: str, builds: int, ip: str, now: float | None = None) -> bool:
+        """Extra free builds, once per visitor and a few times a day per IP.
+        False when not given."""
         if not visitor or builds <= 0:
             return False
+        now = time.time() if now is None else now
         with self._lock:
             if visitor in self._data["bonus"]:
                 return False
+            if self._bonus_grants_today(ip, now) >= BONUS_GRANTS_PER_IP_PER_DAY:
+                return False
+            table = self._data["bonus_ips"]
+            if table["day"] != _today(now):
+                table["day"], table["counts"] = _today(now), {}
+            table["counts"][ip] = table["counts"].get(ip, 0) + 1
             self._data["bonus"][visitor] = builds
             self._save()
             return True

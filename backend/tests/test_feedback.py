@@ -80,6 +80,21 @@ def test_real_feedback_earns_more_free_builds_once(client):
     assert client.get("/api/trial").json()["builds_left"] == 4
 
 
+def test_one_network_earns_three_bonuses_a_day_whatever_ids_it_sends(client):
+    message = "The app looked great but the delete button did nothing for me."
+    for i in range(3):
+        reply = client.post(
+            "/api/feedback", json={"message": message}, headers={"X-Vyskar-Visitor": f"id-{i}"}
+        ).json()
+        assert reply["bonus_builds"] == 2
+    fake = {"X-Vyskar-Visitor": "id-3"}
+    # Not offered, so the used-up screen does not promise builds it can't give.
+    assert client.get("/api/trial", headers=fake).json()["bonus_available"] is False
+    reply = client.post("/api/feedback", json={"message": message}, headers=fake).json()
+    assert reply == {"ok": True, "bonus_builds": 0}
+    assert len(admin(client).json()["feedback"]) == 4  # the feedback itself is kept
+
+
 def test_no_bonus_is_offered_when_it_is_set_to_zero(client, monkeypatch):
     monkeypatch.setenv("FREE_TRIAL_BUILDS", "1")
     monkeypatch.setenv("FEEDBACK_BONUS_BUILDS", "0")

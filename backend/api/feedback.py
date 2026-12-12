@@ -169,7 +169,7 @@ def send_feedback(
         from api.routes import trial_ledger
 
         builds = env_int("FEEDBACK_BONUS_BUILDS", 2)
-        if trial_ledger(settings).grant_bonus(visitor, builds):
+        if trial_ledger(settings).grant_bonus(visitor, builds, ip):
             bonus = builds
     return {"ok": True, "bonus_builds": bonus}
 

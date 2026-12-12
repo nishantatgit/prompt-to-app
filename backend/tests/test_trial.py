@@ -113,3 +113,35 @@ def test_requests_at_once_never_overspend(tmp_path):
         thread.join()
     assert results.count(True) == 3
     assert book.builds_left(many, "v1", "1.1.1.1") == 0
+
+
+def test_made_up_visitor_ids_cannot_earn_bonuses_past_the_ip_limit(tmp_path):
+    # A visitor id is only a header: one address making up new ids used to
+    # earn 2 bonus builds with each, past its three people's worth.
+    roomy = TrialConfig(builds_per_person=2, daily_cap=100)
+    book = ledger(tmp_path)
+    for i in range(6):
+        book.record_build(f"v{i // 2}", "9.9.9.9", now=i)
+    granted = [book.grant_bonus(f"fake-{i}", 2, "9.9.9.9", now=10) for i in range(10)]
+    assert granted == [True, True, True] + [False] * 7
+    assert book.bonus_available("fake-9", "9.9.9.9", now=10) is False
+    assert book.builds_left(roomy, "fake-9", "9.9.9.9", now=10) == 0
+    # Another address, and the same one the next day, still earn theirs.
+    assert book.bonus_available("other", "8.8.8.8", now=10) is True
+    assert book.grant_bonus("other", 2, "8.8.8.8", now=10) is True
+    assert book.bonus_available("fake-9", "9.9.9.9", now=DAY + 10) is True
+    assert book.grant_bonus("fake-9", 2, "9.9.9.9", now=DAY + 10) is True
+
+
+def test_bonus_grants_per_ip_survive_a_restart_and_an_old_file(tmp_path):
+    book = ledger(tmp_path)
+    for i in range(3):
+        assert book.grant_bonus(f"v{i}", 2, "9.9.9.9", now=0)
+    again = ledger(tmp_path)
+    assert again.grant_bonus("v3", 2, "9.9.9.9", now=1) is False
+    assert again.bonus_used("v0") and again.builds_left(ON, "v0", "1.1.1.1", now=1) == 4
+    # A file from before this change has no per-IP table: it starts empty.
+    (tmp_path / "old.json").write_text('{"bonus": {"v0": 2}}')
+    old = TrialLedger(tmp_path / "old.json")
+    assert old.bonus_available("v0", "9.9.9.9", now=0) is False
+    assert old.grant_bonus("v1", 2, "9.9.9.9", now=0) is True
