@@ -18,6 +18,12 @@ folders were cleaned.
 bad_setting is logged once when a whole-number setting such as
 FREE_TRIAL_BUILDS is blank or mistyped; "name" says which, "using" is the
 default used instead, and the value itself is never logged (see api/env.py).
+
+push_failed is logged when a push service refuses or drops a finished
+build's notification (see api/push.py): "service" is the push service's host,
+"status" its HTTP status (null when it never answered), "error" the error's
+type, and "forgotten" whether the subscription was deleted as gone (404 or
+410). The endpoint itself is never logged: it names one person's browser.
 """
 
 import json
