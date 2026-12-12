@@ -8,12 +8,26 @@ from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
 
 
-def create_llm(provider: str, model: str, api_key: str, callbacks=None) -> BaseChatModel:
-    """callbacks: such as a UsageMeter, called after every reply."""
+def create_llm(
+    provider: str,
+    model: str,
+    api_key: str,
+    callbacks=None,
+    timeout: float | None = None,
+    max_retries: int | None = None,
+) -> BaseChatModel:
+    """callbacks: such as a UsageMeter, called after every reply.
+    timeout (seconds per request) and max_retries: left out, each SDK's own
+    defaults apply, which let one call wait up to 10 minutes and retry twice."""
+    limits = {}
+    if timeout is not None:
+        limits["timeout"] = timeout
+    if max_retries is not None:
+        limits["max_retries"] = max_retries
     if provider == "anthropic":
-        return ChatAnthropic(model=model, api_key=api_key, callbacks=callbacks)
+        return ChatAnthropic(model=model, api_key=api_key, callbacks=callbacks, **limits)
     if provider == "openai":
-        return ChatOpenAI(model=model, api_key=api_key, callbacks=callbacks)
+        return ChatOpenAI(model=model, api_key=api_key, callbacks=callbacks, **limits)
     raise ValueError(f"Unsupported provider: {provider}")
 
 

@@ -1,3 +1,5 @@
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -7,6 +9,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from agents import clarifier
+from agents.llm import create_llm
 from api import jobs, routes
 
 
@@ -100,8 +103,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(
         routes,
         "create_llm",
-        lambda provider, model, key: used.append((provider, model, key)) or Canned(reply=TWO),
+        lambda provider, model, key, **limits: (
+            used.append((provider, model, key)) or c_limits.append(limits) or Canned(reply=TWO)
+        ),
     )
+    c_limits = []
     submitted = []
     monkeypatch.setattr(routes, "check_key", lambda provider, key: None)
     monkeypatch.setattr(routes, "check_rate_limit", lambda request: None)
@@ -112,7 +118,7 @@ def client(tmp_path, monkeypatch):
     app.dependency_overrides[routes.get_settings] = lambda: settings
     app.dependency_overrides[routes.get_agent_limits] = lambda: None
     c = TestClient(app, headers={"X-Vyskar-Visitor": "v1"})
-    c.used, c.submitted = used, submitted
+    c.used, c.submitted, c.limits = used, submitted, c_limits
     yield c
     app.dependency_overrides.clear()
     jobs.TRIAL_FINISHED_HOOKS.clear()
@@ -123,6 +129,21 @@ def test_clarify_uses_the_cheap_model_with_your_key(client):
     response = client.post("/api/clarify", json=body).json()
     assert len(response["questions"]) == 2
     assert client.used == [("anthropic", "claude-haiku-5-5", "sk-own")]
+
+
+def test_clarify_gives_the_model_as_long_as_the_browser_waits(client):
+    body = {"prompt": "A team task board", "provider": "anthropic", "api_key": "sk-own"}
+    client.post("/api/clarify", json=body)
+    assert client.limits == [{"timeout": routes.CLARIFY_TIMEOUT_SECONDS, "max_retries": 0}]
+
+
+def test_clarify_timeout_matches_the_browser():
+    # getQuestions in the frontend stops waiting after timeoutMs; the server
+    # should not keep paying for an answer past that.
+    api_js = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "api.js"
+    match = re.search(r"getQuestions\([^)]*timeoutMs\s*=\s*(\d+)\)", api_js.read_text())
+    assert match, "getQuestions(..., timeoutMs = N) not found in frontend/src/lib/api.js"
+    assert routes.CLARIFY_TIMEOUT_SECONDS * 1000 <= int(match.group(1))
 
 
 def test_clarify_on_free_builds_uses_vyskars_key(client, monkeypatch):
@@ -161,3 +182,17 @@ def test_the_build_gets_the_answers(client):
     assert prompt.endswith("- Who will use it? My whole team")
     too_many = {**body, "answers": body["answers"] * 3}
     assert client.post("/api/build", json=too_many).status_code == 422
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_create_llm_passes_timeout_and_retries(provider):
+    llm = create_llm(provider, "some-model", "sk-test", timeout=8, max_retries=0)
+    timeout = llm.default_request_timeout if provider == "anthropic" else llm.request_timeout
+    assert (timeout, llm.max_retries) == (8, 0)
+
+
+def test_create_llm_keeps_sdk_defaults_when_not_asked():
+    # Builds keep the SDK's own timeout and retries: long build steps need them.
+    llm = create_llm("anthropic", "some-model", "sk-test")
+    assert llm.default_request_timeout is None
+    assert llm.max_retries == 2
