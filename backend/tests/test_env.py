@@ -3,7 +3,7 @@ import json
 import pytest
 
 from api import env
-from api.env import env_int
+from api.env import cors_origins, env_int
 from api.trial import TrialConfig
 
 
@@ -59,3 +59,49 @@ def test_a_typo_in_free_trial_builds_turns_the_trial_off(monkeypatch):
     config = TrialConfig.from_env()
     assert not config.enabled
     assert config.daily_cap == 50
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("https://app.vyskar.com", ["https://app.vyskar.com"]),
+        (
+            "https://app.vyskar.com, https://vyskar.com",
+            ["https://app.vyskar.com", "https://vyskar.com"],
+        ),
+        (
+            "https://app.vyskar.com/,\nhttps://vyskar.com/\n",
+            ["https://app.vyskar.com", "https://vyskar.com"],
+        ),
+        ("https://app.vyskar.com,,", ["https://app.vyskar.com"]),
+        ("", []),
+    ],
+)
+def test_cors_origins_drop_spaces_slashes_and_blanks(raw, expected):
+    assert cors_origins(raw) == expected
+
+
+def test_cors_origins_default_to_the_local_frontend(monkeypatch):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    assert cors_origins() == ["http://localhost:5173"]
+
+
+def test_a_spaced_origin_passes_the_browser_check(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("CORS_ORIGINS", "https://app.vyskar.com, https://vyskar.com/")
+    app = FastAPI()
+    app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET"])
+
+    @app.get("/ping")
+    def ping():
+        return {"ok": True}
+
+    client = TestClient(app)
+    for origin in ("https://app.vyskar.com", "https://vyskar.com"):
+        response = client.get("/ping", headers={"Origin": origin})
+        assert response.headers.get("access-control-allow-origin") == origin
+    other = client.get("/ping", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in other.headers

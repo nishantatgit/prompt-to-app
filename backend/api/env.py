@@ -40,3 +40,21 @@ def env_int(name: str, default: int, minimum: int = 0) -> int:
         report_bad_setting(name, raw, problem="below_minimum", minimum=minimum, using=default)
         return default
     return value
+
+
+DEFAULT_CORS_ORIGINS = "http://localhost:5173"
+
+
+def cors_origins(raw: str | None = None) -> list[str]:
+    """The sites allowed to call the API, from CORS_ORIGINS (comma separated).
+
+    A browser's Origin header is an exact string like "https://app.vyskar.com",
+    so "https://a.com, https://b.com" used to allow " https://b.com" (with the
+    space) and "https://app.vyskar.com/" (with a slash) matched nothing: that
+    site's every request then failed in the browser as a CORS error. Spaces,
+    line breaks and trailing slashes are dropped, and so are empty entries.
+    """
+    if raw is None:
+        raw = os.getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
+    origins = [part.strip().rstrip("/") for part in raw.split(",")]
+    return [origin for origin in origins if origin]
