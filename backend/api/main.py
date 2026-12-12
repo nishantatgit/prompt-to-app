@@ -19,6 +19,9 @@ from api.credits import router as credits_router  # noqa: E402
 from api.feedback import router as feedback_router  # noqa: E402
 from api.push import router as push_router  # noqa: E402
 
+# Seconds a browser may reuse a CORS preflight answer.
+PREFLIGHT_MAX_AGE = 7200
+
 app = FastAPI()
 app.include_router(router)
 app.include_router(voice_router)
@@ -32,4 +35,10 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     # Authorization: the admin page at app.vyskar.com/admin sends ADMIN_TOKEN.
     allow_headers=["Content-Type", "X-Vyskar-Visitor", "Authorization"],
+    # Every request with the visitor header or a JSON or WAV body waits for
+    # a preflight first, one per URL. Starlette's default lets browsers keep
+    # the answer for 10 minutes; 2 hours (Chrome's cap) saves that extra
+    # round trip on a slow phone network when a visitor comes back to the
+    # same screen later in the session. Safari keeps it 10 minutes at most.
+    max_age=PREFLIGHT_MAX_AGE,
 )
