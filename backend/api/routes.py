@@ -364,11 +364,11 @@ def trial_status(request: Request, settings: Settings = Depends(get_settings)):
         "own_keys": own_keys_allowed(),
         # Feedback earns more builds once; the app offers it when none are left.
         # FEEDBACK_BONUS_BUILDS=0 turns the offer off. Without a visitor id
-        # (storage blocked) nothing could be granted, so nothing is offered.
+        # (storage blocked) nothing could be granted, so nothing is offered,
+        # and nor when this network has earned its bonuses for today.
         "bonus_available": config.enabled
         and bonus_builds > 0
-        and bool(visitor)
-        and not ledger.bonus_used(visitor),
+        and ledger.bonus_available(visitor, client_ip(request)),
         "bonus_builds": bonus_builds,
     }
 
