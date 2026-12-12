@@ -33,17 +33,34 @@ function writeJson(file, data) {
   fs.writeFileSync(full, JSON.stringify(data, null, 2) + '\n')
 }
 
-export function pickApps(argv) {
-  const apps = readJson('apps.json')
+// A level or id that matches no app is refused with a reason, instead of
+// running nothing: an empty run still saves a score of 0 and, on GitHub,
+// commits it to the benchmark-results branch as if it were real.
+export function pickApps(argv, apps = readJson('apps.json')) {
   const flag = (name) => {
     const i = argv.indexOf(name)
     return i === -1 ? undefined : argv[i + 1]
   }
   const level = flag('--level')
   const ids = flag('--ids')
-  if (level) return apps.filter((a) => a.level === Number(level))
+  if (level) {
+    const levels = [...new Set(apps.map((a) => a.level))].sort((a, b) => a - b)
+    const picked = apps.filter((a) => a.level === Number(level))
+    if (!picked.length) {
+      throw new Error(`No apps at level "${level}". Levels are ${levels.join(', ')}.`)
+    }
+    return picked
+  }
   if (ids) {
-    const wanted = new Set(ids.split(',').map(Number))
+    const known = new Set(apps.map((a) => a.id))
+    const asked = ids.split(',').map((id) => id.trim()).filter(Boolean)
+    const unknown = asked.filter((id) => !known.has(Number(id)))
+    if (!asked.length || unknown.length) {
+      const range = `${Math.min(...known)} to ${Math.max(...known)}`
+      const what = unknown.length ? `No app has id ${unknown.join(', ')}` : 'No ids given'
+      throw new Error(`${what}. App ids run from ${range}, such as --ids 3,4.`)
+    }
+    const wanted = new Set(asked.map(Number))
     return apps.filter((a) => wanted.has(a.id))
   }
   throw new Error('Choose apps with --level N or --ids 1,2,3')
@@ -135,8 +152,12 @@ export async function buildAll(apps, afterEach = async () => {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  buildAll(pickApps(process.argv.slice(2))).catch((error) => {
-    console.error(error.message)
-    process.exit(1)
-  })
+  // pickApps inside the promise, so a bad --level or --ids prints its
+  // message alone, not a stack trace.
+  Promise.resolve()
+    .then(() => buildAll(pickApps(process.argv.slice(2))))
+    .catch((error) => {
+      console.error(error.message)
+      process.exit(1)
+    })
 }
