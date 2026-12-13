@@ -52,3 +52,14 @@ def test_tool_call_format(tools):
     message = tools["write_file"].invoke(call)
     assert message.tool_call_id == "1"
     assert "Wrote a.txt" in message.content
+
+
+def test_os_mistakes_go_back_to_the_model(tmp_path):
+    # Writing over a folder used to raise IsADirectoryError and fail the build.
+    from tools.file_tools import make_file_tools
+    from tools.sandbox import Sandbox
+
+    (tmp_path / "src").mkdir()
+    tools = {t.name: t for t in make_file_tools(Sandbox(tmp_path))}
+    answer = tools["write_file"].invoke({"path": "src", "content": "x"})
+    assert answer.startswith("Error:") and "is a folder" in answer

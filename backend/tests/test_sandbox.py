@@ -69,3 +69,43 @@ def test_works_on_a_real_workspace(tmp_path):
     sandbox = Sandbox(job_dir)
     assert "src/App.jsx" in sandbox.list_files().splitlines()
     assert "package.json" in sandbox.list_files().splitlines()
+
+
+# Mistakes the model can make with paths come back as ToolError, so the model
+# reads them and tries again, instead of an OSError failing the whole build.
+
+
+@pytest.mark.parametrize("path", ["src", "src/", ".", ""])
+def test_writing_to_a_folder_is_a_tool_error(sandbox, path):
+    (sandbox.root / "src").mkdir()
+    with pytest.raises(ToolError, match="is a folder"):
+        sandbox.write_file(path, "x")
+    assert (sandbox.root / "src").is_dir()
+
+
+def test_writing_under_a_file_is_a_tool_error(sandbox):
+    sandbox.write_file("package.json", "{}")
+    with pytest.raises(ToolError, match="Could not write 'package.json/extra.js'"):
+        sandbox.write_file("package.json/extra.js", "x")
+    assert sandbox.read_file("package.json") == "{}"
+
+
+def test_reading_a_folder_says_it_is_a_folder(sandbox):
+    (sandbox.root / "src").mkdir()
+    with pytest.raises(ToolError, match="is a folder, not a file"):
+        sandbox.read_file("src")
+
+
+def test_reading_an_image_is_a_tool_error(sandbox):
+    (sandbox.root / "public").mkdir()
+    (sandbox.root / "public" / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00")
+    with pytest.raises(ToolError, match="not a text file"):
+        sandbox.read_file("public/logo.png")
+    with pytest.raises(ToolError, match="not a text file"):
+        sandbox.edit_file("public/logo.png", "PNG", "JPG")
+
+
+def test_text_is_utf8_whatever_the_locale(sandbox):
+    sandbox.write_file("src/hi.txt", "नमस्ते ✓")
+    assert (sandbox.root / "src" / "hi.txt").read_bytes() == "नमस्ते ✓".encode()
+    assert sandbox.read_file("src/hi.txt") == "नमस्ते ✓"
