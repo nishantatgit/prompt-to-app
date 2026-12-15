@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -36,7 +37,7 @@ from config import Settings, get_settings
 from tools import edit_key
 from tools.supabase import delete_database
 from tools.vercel import get_project_env
-from tools.workspace import new_job_id, sweep_build_output
+from tools.workspace import new_job_id, remove_old_workspaces, sweep_build_output
 
 router = APIRouter(prefix="/api")
 
@@ -194,6 +195,28 @@ def _clean_finished_workspaces(job: dict) -> None:
 
 
 JOB_FINISHED_HOOKS.append(_clean_finished_workspaces)
+
+
+# Days a finished build's folder stays on the volume before it is deleted,
+# source and all. 0 keeps every folder for good.
+WORKSPACE_KEEP_DAYS = env_int("WORKSPACE_KEEP_DAYS", 7)
+
+
+def _remove_old_workspaces(job: dict) -> None:
+    """After each build, delete the folders of builds started more than
+    WORKSPACE_KEEP_DAYS ago. Nothing reads them by then, and kept for good
+    they fill the volume the credits database lives on."""
+    workspace = (job.get("state") or {}).get("workspace_dir")
+    if not workspace:
+        return
+    removed = remove_old_workspaces(
+        Path(workspace).parent, _job_running, WORKSPACE_KEEP_DAYS, time.time()
+    )
+    if removed:
+        log_event("old_workspaces_removed", job["job_id"], count=len(removed))
+
+
+JOB_FINISHED_HOOKS.append(_remove_old_workspaces)
 
 
 def server_key(settings: Settings) -> str | None:
