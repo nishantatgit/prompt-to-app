@@ -47,8 +47,29 @@ export async function startBuild({ prompt, provider, apiKey, app, editKey, answe
   return body;
 }
 
-export function getJob(jobId) {
-  return request(`/api/jobs/${encodeURIComponent(jobId)}`);
+// How long one look at a build may take. A phone that switches networks or
+// wakes from sleep can leave a request hanging with no answer and no error,
+// and the build page waits on it before asking again, so the steps would
+// freeze with no sign that anything is wrong. After this long the look counts
+// as "can't reach Vyskar", and the page says so and asks again.
+export const JOB_TIMEOUT_MS = 15000;
+
+export async function getJob(jobId, timeoutMs = JOB_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const body = await request(`/api/jobs/${encodeURIComponent(jobId)}`, {
+      signal: controller.signal,
+    });
+    // Cut off while reading the answer: request() reads that as an empty body.
+    if (controller.signal.aborted) throw unreachable(UNREACHABLE);
+    return body;
+  } catch (error) {
+    if (controller.signal.aborted) throw unreachable(UNREACHABLE);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // The photo of a finished build's live app, or '' when there is none.
